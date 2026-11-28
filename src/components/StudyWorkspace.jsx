@@ -1,0 +1,677 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  createFlashcards,
+  createQuiz,
+  summarizeDocument,
+  tutorChat,
+} from "../gemini";
+import {
+  recordStudyMinute,
+  reviewFlashcard,
+  saveChatExchange,
+  saveStudyItem,
+  saveStudyItems,
+  subscribeChatHistory,
+  subscribeFlashcards,
+  subscribeRecentSummaries,
+} from "../db";
+import {
+  extractStudyDocument,
+  loadStudyDraft,
+  loadChatHistory,
+  MAX_STUDY_FILES,
+  MAX_STUDY_TOTAL_BYTES,
+  MAX_STUDY_TOTAL_TEXT_CHARS,
+  saveChatHistory,
+  saveStudyDraft,
+} from "../documents";
+import { mapWithConcurrency, sourceTextLength } from "../knowledge";
+
+const TITLES = {
+  chat: ["AI Chat gia sư", "💬"],
+  summary: ["Tóm tắt tài liệu", "📄"],
+  flashcards: ["Flashcard", "🗂️"],
+  quiz: ["Quiz / Luyện đề", "📝"],
+};
+
+function messageOf(error) {
+  return error?.message || "Có lỗi xảy ra. Vui lòng thử lại.";
+}
+
+export default function StudyWorkspace({ page, user, onBack }) {
+  // Trạng thái nội dung đang soạn, tệp đính kèm, kết quả AI và trạng thái giao diện.
+  const [text, setText] = useState("");
+  const [documents, setDocuments] = useState([]);
+  const [title, setTitle] = useState("");
+  const [count, setCount] = useState(10);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [savedCards, setSavedCards] = useState([]);
+  const [recentSummaries, setRecentSummaries] = useState([]);
+  const [chatText, setChatText] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [streamingMessage, setStreamingMessage] = useState(null);
+  const [reviewedCards, setReviewedCards] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const draftRef = useRef({ text, documents, title });
+
+  useEffect(() => {
+    draftRef.current = { text, documents, title };
+  }, [text, documents, title]);
+
+  useEffect(() => {
+    // Khôi phục bản nháp cục bộ trước khi cho phép người dùng gửi nội dung.
+    let active = true;
+    loadStudyDraft(user.uid, page)
+      .then((draft) => {
+        if (!active) return;
+        setText(draft?.text || "");
+        setDocuments(draft?.documents || []);
+        setTitle(draft?.title || "");
+      })
+      .catch((err) => setError(messageOf(err)))
+      .finally(() => {
+        if (active) setDraftLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, user.uid]);
+
+  useEffect(() => {
+    // Tự lưu nội dung đang soạn vào IndexedDB trên thiết bị hiện tại.
+    if (!draftLoaded) return;
+    saveStudyDraft(user.uid, page, { text, documents, title }).catch((err) => {
+      setError(messageOf(err));
+    });
+  }, [draftLoaded, documents, page, text, title, user.uid]);
+
+  useEffect(() => {
+    // Khi mở chat, ghép lịch sử cục bộ với lịch sử tài khoản từ Firestore.
+    if (page !== "chat") return undefined;
+    let active = true;
+    loadChatHistory(user.uid)
+      .then((localMessages) => {
+        if (active && localMessages.length) setMessages(localMessages);
+      })
+      .catch((err) => setError(messageOf(err)));
+    const unsubscribe = subscribeChatHistory(
+      user.uid,
+      (cloudMessages) => {
+        if (!active) return;
+        setMessages((localMessages) => {
+          const merged = [...localMessages];
+          for (const cloudMessage of cloudMessages) {
+            if (!merged.some((item) =>
+              item.role === cloudMessage.role &&
+              item.text === cloudMessage.text
+            )) {
+              merged.push(cloudMessage);
+            }
+          }
+          return merged.slice(-50);
+        });
+      },
+      (err) => setError(messageOf(err)),
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [page, user.uid]);
+
+  useEffect(() => {
+    // Chỉ đăng ký lắng nghe dữ liệu của các màn hình đang mở và hủy khi rời màn hình.
+    if (page !== "flashcards") return undefined;
+    return subscribeFlashcards(user.uid, setSavedCards, (err) => setError(messageOf(err)));
+  }, [page, user.uid]);
+
+  useEffect(() => {
+    if (page !== "summary") return undefined;
+    return subscribeRecentSummaries(user.uid, setRecentSummaries, (err) => setError(messageOf(err)));
+  }, [page, user.uid]);
+
+  useEffect(() => {
+    // Ghi nhận một phút học định kỳ khi người dùng đang ở một màn hình học.
+    if (!TITLES[page]) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      recordStudyMinute(user.uid).catch((err) => setError(messageOf(err)));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [page, user.uid]);
+
+  async function addDocuments(event) {
+    // Kiểm tra số lượng/dung lượng, trích xuất các tệp song song rồi lưu bản nháp.
+    if (!draftLoaded) {
+      event.target.value = "";
+      setError("Đang khôi phục tài liệu đã lưu. Vui lòng đợi một chút rồi thử lại.");
+      return;
+    }
+    const selected = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!selected.length) return;
+
+    const uniqueFiles = selected.filter(
+      (file) =>
+        !documents.some(
+          (document) =>
+            document.id === `${file.name}:${file.size}:${file.lastModified}`,
+        ),
+    );
+    if (!uniqueFiles.length) {
+      setError("Các tệp này đã có trong danh sách tài liệu.");
+      return;
+    }
+    if (documents.length + uniqueFiles.length > MAX_STUDY_FILES) {
+      setError(`Mỗi lần học có thể dùng tối đa ${MAX_STUDY_FILES} tệp.`);
+      return;
+    }
+    const totalBytes = documents.reduce((sum, document) => sum + document.size, 0) +
+      uniqueFiles.reduce((sum, file) => sum + file.size, 0);
+    if (totalBytes > MAX_STUDY_TOTAL_BYTES) {
+      setError("Tổng dung lượng tài liệu tối đa là 50 MB.");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+    try {
+      const results = await mapWithConcurrency(uniqueFiles, 4, async (file) => {
+        try {
+          return { document: await extractStudyDocument(file) };
+        } catch (err) {
+          return { error: err.message || `Không đọc được tệp "${file.name}".` };
+        }
+      });
+      const loaded = results.flatMap((result) => (result.document ? [result.document] : []));
+      const failures = results.flatMap((result) => (result.error ? [result.error] : []));
+      const allDocuments = [...documents, ...loaded];
+      if (sourceTextLength(allDocuments) > MAX_STUDY_TOTAL_TEXT_CHARS) {
+        setError(
+          `Tổng nội dung văn bản vượt quá ${MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự. ` +
+            "Hãy chia tài liệu thành các nhóm nhỏ hơn.",
+        );
+      } else if (loaded.length) {
+        const nextTitle = title || loaded.map((document) => document.name).join(", ").slice(0, 100);
+        const nextDraft = { ...draftRef.current, documents: allDocuments, title: nextTitle };
+        draftRef.current = nextDraft;
+        setDocuments(allDocuments);
+        setTitle(nextTitle);
+        try {
+          await saveStudyDraft(user.uid, page, nextDraft);
+        } catch (err) {
+          failures.push(`Chưa lưu được tài liệu vào thiết bị: ${messageOf(err)}`);
+        }
+      }
+      if (failures.length && sourceTextLength(allDocuments) <= MAX_STUDY_TOTAL_TEXT_CHARS) {
+        setError(`${failures.join(" ")}${loaded.length ? ` Đã thêm ${loaded.length} tệp hợp lệ.` : ""}`);
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function removeDocument(id) {
+    // Gỡ một tài liệu khỏi phiên học và cập nhật bản nháp cục bộ.
+    const nextDocuments = documents.filter((document) => document.id !== id);
+    const nextDraft = { ...draftRef.current, documents: nextDocuments };
+    draftRef.current = nextDraft;
+    setDocuments(nextDocuments);
+    setUploading(true);
+    try {
+      await saveStudyDraft(user.uid, page, nextDraft);
+      setError("");
+    } catch (err) {
+      setError(`Đã gỡ tài liệu trong phiên này nhưng chưa lưu thay đổi: ${messageOf(err)}`);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function submitStudyAction(event, action) {
+    // Dùng cùng bộ nguồn để tạo tóm tắt, flashcard hoặc quiz theo trang hiện tại.
+    event.preventDefault();
+    if (!draftLoaded) {
+      setError("Đang khôi phục bản nháp đã lưu. Vui lòng đợi một chút rồi thử lại.");
+      return;
+    }
+    if (text.trim().length < 20 && documents.length === 0) {
+      setError("Hãy nhập nội dung bài học hoặc tải lên ít nhất một tệp.");
+      return;
+    }
+    if (sourceTextLength([...documents, ...(text.trim() ? [{ text: text.trim() }] : [])]) > MAX_STUDY_TOTAL_TEXT_CHARS) {
+      setError(`Tổng nội dung vượt quá ${MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự.`);
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const label = title.trim() || documents.map((document) => document.name).join(", ").slice(0, 100) || text.trim().slice(0, 48);
+      const source = [
+        ...(text.trim() ? [{ name: "Nội dung nhập", text: text.trim() }] : []),
+        ...documents,
+      ];
+      if (action === "summary") {
+        const summary = await summarizeDocument(source);
+        await saveStudyItem(
+          user.uid,
+          "summaries",
+          { title: label, content: summary },
+          { icon: "📄", text: `Tóm tắt tài liệu "${label}"` },
+        );
+        setResult({ type: "summary", content: summary });
+      } else if (action === "flashcards") {
+        const cards = await createFlashcards(source, count);
+        const deckId = `deck-${Date.now()}`;
+        const ids = await saveStudyItems(
+          user.uid,
+          "flashcards",
+          cards.map((card, index) => ({
+            ...card,
+            sourceTitle: label,
+            deckId,
+            deckOrder: index,
+            reviewCount: 0,
+          })),
+          { icon: "🗂️", text: `Tạo ${cards.length} flashcard từ "${label}"` },
+        );
+        setReviewedCards([]);
+        setResult({ type: "flashcards", cards: cards.map((card, index) => ({ ...card, id: ids[index] })), index: 0, flipped: false });
+      } else {
+        const questions = await createQuiz(source, count);
+        setResult({
+          type: "quiz",
+          title: label,
+          questions,
+          index: 0,
+          selected: null,
+          score: 0,
+          finished: false,
+        });
+      }
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendMessage(event) {
+    // Gửi câu hỏi cùng tài liệu; nhận câu trả lời dạng streaming rồi lưu lịch sử.
+    event.preventDefault();
+    const prompt = chatText.trim();
+    if (!prompt || chatBusy) return;
+    if (!draftLoaded) {
+      setError("Đang khôi phục tài liệu đã lưu. Vui lòng đợi một chút rồi thử lại.");
+      return;
+    }
+    if (sourceTextLength(documents) > MAX_STUDY_TOTAL_TEXT_CHARS) {
+      setError(`Tổng nội dung tài liệu vượt quá ${MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự.`);
+      return;
+    }
+    setError("");
+    setChatText("");
+    setChatBusy(true);
+    setStreamingMessage({ question: prompt, answer: "" });
+    try {
+      const answer = await tutorChat(prompt, messages, documents, (chunk) => {
+        setStreamingMessage((current) =>
+          current ? { ...current, answer: current.answer + chunk } : current,
+        );
+      });
+      setStreamingMessage(null);
+      const now = Date.now();
+      setMessages((current) => {
+        const next = [
+          ...current,
+          { id: `sent-${now}`, role: "user", text: prompt },
+          { id: `reply-${now + 1}`, role: "assistant", text: answer },
+        ].slice(-50);
+        saveChatHistory(user.uid, next).catch((err) => {
+          setError(`Tin nhắn đã hiển thị nhưng chưa lưu cục bộ được: ${messageOf(err)}`);
+        });
+        return next;
+      });
+      saveChatExchange(user.uid, prompt, answer).catch((err) => {
+        setError(`Tin nhắn đã hiển thị nhưng chưa lưu được: ${messageOf(err)}`);
+      });
+    } catch (err) {
+      setError(messageOf(err));
+      setChatText(prompt);
+    } finally {
+      setStreamingMessage(null);
+      setChatBusy(false);
+    }
+  }
+
+  async function nextQuizQuestion() {
+    // Chuyển câu tiếp theo; đến câu cuối thì lưu điểm và đánh dấu bài đã hoàn thành.
+    const run = result;
+    if (run.index + 1 < run.questions.length) {
+      setResult({ ...run, index: run.index + 1, selected: null });
+      return;
+    }
+    const score = run.score;
+    setBusy(true);
+    setError("");
+    try {
+      await saveStudyItem(
+        user.uid,
+        "quizzes",
+        { title: run.title, score, total: run.questions.length },
+        { icon: "📝", text: `Hoàn thành quiz "${run.title}" – ${score}/${run.questions.length}` },
+      );
+      setResult({ ...run, finished: true });
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const [heading, icon] = TITLES[page] || TITLES.chat;
+
+  // Chọn giao diện chat hoặc biểu mẫu/kết quả tương ứng với chức năng đang mở.
+  return (
+    <div className="sw">
+      <style>{CSS}</style>
+      <header className="sw-top">
+        <button type="button" className="sw-back" onClick={onBack}>← Dashboard</button>
+        <strong>Study<span>AI</span></strong>
+        <span className="sw-account">{user.displayName || user.email}</span>
+      </header>
+      <main className="sw-main">
+        <p className="sw-eyebrow">{icon} HỌC CÙNG AI</p>
+        <h1>{heading}</h1>
+        <p className="sw-intro">Tài liệu và bản nháp được giữ trên thiết bị này; lịch sử học tập được lưu theo tài khoản.</p>
+        {error && <p className="sw-error" role="alert">{error}</p>}
+
+        {page === "chat" ? (
+          <section className="sw-card sw-chat">
+            <div className="sw-chat-sources">
+              <label className="sw-file">
+                Tài liệu tham khảo (PDF, DOCX, PPTX, TXT)
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.pptx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain"
+                  multiple
+                  disabled={uploading || !draftLoaded}
+                  onChange={addDocuments}
+                />
+              </label>
+              <p className="sw-upload-hint">
+                Tối đa {MAX_STUDY_FILES} tệp, 10 MB mỗi tệp, 50 MB tổng dung lượng và{" "}
+                {MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự văn bản.
+                {" "}Tài liệu được giữ trên thiết bị này; nhấn “Xóa” để gỡ khi không cần.
+                {uploading ? " Đang xử lý và lưu tài liệu…" : ""}
+              </p>
+              {documents.length > 0 && (
+                <ul className="sw-document-list">
+                  {documents.map((document) => (
+                    <li key={document.id}>
+                      <span>{document.name}</span>
+                      <button
+                        type="button"
+                        disabled={uploading || busy}
+                        aria-label={`Xóa ${document.name}`}
+                        onClick={() => removeDocument(document.id)}
+                      >
+                        Xóa
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="sw-messages" aria-live="polite">
+              {messages.length === 0 && !chatBusy && (
+                <p className="sw-empty">Xin chào! Hãy hỏi mình về bài học hoặc chủ đề bạn đang cần hiểu nhé.</p>
+              )}
+              {messages.map((message) => (
+                <div key={message.id} className={`sw-message ${message.role === "user" ? "user" : ""}`}>
+                  <span>{message.role === "user" ? "Bạn" : "Gia sư AI"}</span>
+                  <p>{message.text}</p>
+                </div>
+              ))}
+              {streamingMessage && (
+                <>
+                  <div className="sw-message user">
+                    <span>Bạn</span>
+                    <p>{streamingMessage.question}</p>
+                  </div>
+                  <div className="sw-message">
+                    <span>Gia sư AI</span>
+                    <p>{streamingMessage.answer || "Gia sư đang suy nghĩ…"}</p>
+                  </div>
+                </>
+              )}
+            </div>
+            <form className="sw-chat-form" onSubmit={sendMessage}>
+              <textarea value={chatText} onChange={(event) => setChatText(event.target.value)} placeholder="Nhập câu hỏi của bạn…" rows={2} />
+              <button type="submit" disabled={chatBusy || !draftLoaded || !chatText.trim()}>{chatBusy ? "Đang trả lời…" : "Gửi câu hỏi"}</button>
+            </form>
+          </section>
+        ) : result?.type === "summary" ? (
+          <section className="sw-card">
+            <h2>Kết quả tóm tắt</h2>
+            <div className="sw-result">{result.content}</div>
+            <button type="button" className="sw-secondary" onClick={() => setResult(null)}>Tạo tóm tắt khác</button>
+          </section>
+        ) : result?.type === "flashcards" ? (
+          <section className="sw-card sw-review">
+            <p className="sw-counter">Thẻ {result.index + 1}/{result.cards.length}</p>
+            <button
+              type="button"
+              className="sw-flashcard"
+              onClick={() => setResult({ ...result, flipped: !result.flipped })}
+              aria-label="Lật thẻ để xem đáp án"
+            >
+              <small>{result.flipped ? "ĐÁP ÁN" : "CÂU HỎI"}</small>
+              {result.cards[result.index].concept && (
+                <small className="sw-concept">{result.cards[result.index].concept}</small>
+              )}
+              <strong>{result.flipped ? result.cards[result.index].back : result.cards[result.index].front}</strong>
+              <span>Chạm để lật thẻ</span>
+              {result.flipped && result.cards[result.index].source && (
+                <small className="sw-citation">Nguồn: {result.cards[result.index].source}</small>
+              )}
+            </button>
+            <div className="sw-actions">
+              <button
+                type="button"
+                className="sw-secondary"
+                disabled={!result.flipped || reviewedCards.includes(result.cards[result.index].id)}
+                onClick={async () => {
+                  try {
+                    const id = result.cards[result.index].id;
+                    await reviewFlashcard(user.uid, id);
+                    setReviewedCards((current) => [...current, id]);
+                  } catch (err) {
+                    setError(messageOf(err));
+                  }
+                }}
+              >
+                Đã ôn thẻ này
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  result.index + 1 < result.cards.length
+                    ? setResult({ ...result, index: result.index + 1, flipped: false })
+                    : setResult(null)
+                }
+              >
+                {result.index + 1 < result.cards.length ? "Thẻ tiếp theo →" : "Hoàn thành"}
+              </button>
+            </div>
+          </section>
+        ) : result?.type === "quiz" ? (
+          <section className="sw-card">
+            {result.finished ? (
+              <div className="sw-finished">
+                <span>🎉</span>
+                <h2>Điểm của bạn</h2>
+                <strong>{((result.score / result.questions.length) * 10).toFixed(1)} / 10</strong>
+                <p>Đúng {result.score}/{result.questions.length} câu. Kết quả đã được lưu.</p>
+                <button type="button" onClick={() => setResult(null)}>Làm đề mới</button>
+              </div>
+            ) : (
+              <>
+                <p className="sw-counter">Câu {result.index + 1}/{result.questions.length}</p>
+                <h2>{result.questions[result.index].q}</h2>
+                <div className="sw-options">
+                  {result.questions[result.index].options.map((option, index) => (
+                    <button
+                      type="button"
+                      key={`${result.index}-${index}`}
+                      disabled={result.selected !== null}
+                      className={
+                        result.selected === null
+                          ? ""
+                          : index === result.questions[result.index].answer
+                            ? "correct"
+                            : index === result.selected
+                              ? "incorrect"
+                              : ""
+                      }
+                      onClick={() =>
+                        setResult({
+                          ...result,
+                          selected: index,
+                          score: result.score + (index === result.questions[result.index].answer ? 1 : 0),
+                        })
+                      }
+                    >
+                      {String.fromCharCode(65 + index)}. {option}
+                    </button>
+                  ))}
+                </div>
+                {result.selected !== null && (
+                  <>
+                    <p className="sw-explain">💡 {result.questions[result.index].explain || "Hãy ghi nhớ ý chính của câu hỏi này."}</p>
+                    {result.questions[result.index].source && (
+                      <p className="sw-citation">Nguồn: {result.questions[result.index].source}</p>
+                    )}
+                    <button type="button" onClick={nextQuizQuestion} disabled={busy}>
+                      {busy ? "Đang lưu…" : result.index + 1 === result.questions.length ? "Xem kết quả" : "Câu tiếp theo →"}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        ) : (
+          <>
+            <form className="sw-card sw-source" onSubmit={(event) => submitStudyAction(event, page)}>
+              <label>
+                Tên tài liệu / chủ đề
+                <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ví dụ: Sinh học – Quang hợp" />
+              </label>
+              <label>
+                Nội dung bài học
+                <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Dán nội dung bài học hoặc ghi chủ đề muốn học…" rows={9} />
+              </label>
+              <div className="sw-form-row">
+                <label className="sw-file">
+                  Thêm tài liệu (PDF, DOCX, PPTX, TXT)
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.pptx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain"
+                    multiple
+                    disabled={uploading || !draftLoaded}
+                    onChange={addDocuments}
+                  />
+                </label>
+                {(page === "flashcards" || page === "quiz") && (
+                  <label>
+                    {page === "flashcards" ? "Số thẻ" : "Số câu"}
+                    <select value={count} onChange={(event) => setCount(Number(event.target.value))}>
+                      {[5, 10, 15, 20].map((number) => <option key={number} value={number}>{number}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <p className="sw-upload-hint">
+                Tối đa {MAX_STUDY_FILES} tệp, 10 MB mỗi tệp, 50 MB tổng dung lượng và{" "}
+                {MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự văn bản.
+                {" "}Tài liệu được giữ trên thiết bị này; nhấn “Xóa” để gỡ khi không cần.
+                {uploading ? " Đang xử lý và lưu tài liệu…" : ""}
+              </p>
+              {documents.length > 0 && (
+                <ul className="sw-document-list">
+                  {documents.map((document) => (
+                    <li key={document.id}>
+                      <span>📄 {document.name} · {(document.size / (1024 * 1024)).toFixed(2)} MB</span>
+                      <button
+                        type="button"
+                        disabled={uploading || busy}
+                        aria-label={`Xóa ${document.name}`}
+                        onClick={() => removeDocument(document.id)}
+                      >
+                        Xóa
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="submit" disabled={busy || uploading || !draftLoaded}>{busy ? "AI đang xử lý…" : page === "summary" ? "Tóm tắt tài liệu" : page === "flashcards" ? "Tạo flashcard" : "Tạo đề luyện tập"}</button>
+            </form>
+            {page === "flashcards" && savedCards.length > 0 && (
+              <section className="sw-card sw-saved">
+                <h2>Thẻ đã lưu</h2>
+                <ul>
+                  {savedCards.map((card) => (
+                    <li key={card.id}>
+                      <span>{card.front}</span>
+                      <button type="button" onClick={() => setResult({ type: "flashcards", cards: [card], index: 0, flipped: false })}>
+                        Ôn thẻ
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {page === "summary" && recentSummaries.length > 0 && (
+              <section className="sw-card sw-saved">
+                <h2>Tóm tắt đã lưu</h2>
+                <ul>
+                  {recentSummaries.map((summary) => (
+                    <li key={summary.id}>
+                      <span>{summary.title}</span>
+                      <button type="button" onClick={() => setResult({ type: "summary", content: summary.content })}>
+                        Xem lại
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+// CSS giao diện của workspace được đặt cùng component để đóng gói kiểu hiển thị.
+const CSS = `
+.sw { min-height:100vh; color:#f8f9ff; background:radial-gradient(ellipse at 50% -10%,#2a2f6b 0%,transparent 55%),#0a0d1a; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+.sw *, .sw *::before, .sw *::after { box-sizing:border-box; }
+.sw-top { max-width:1100px; margin:auto; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,.08); }
+.sw-top strong { font-size:20px; }.sw-top strong span { color:#a5b4fc; }.sw-account { max-width:35%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#aab3d6; font-size:13px; }
+.sw-back,.sw button { border:1px solid rgba(255,255,255,.14); border-radius:12px; padding:10px 15px; color:#fff; background:rgba(255,255,255,.08); font:inherit; font-weight:600; cursor:pointer; }
+.sw button:hover:not(:disabled) { background:rgba(129,140,248,.26); }.sw button:disabled { opacity:.5; cursor:not-allowed; }
+.sw-main { width:min(820px,100%); margin:auto; padding:54px 20px 70px; }.sw-eyebrow { margin:0 0 10px; color:#c4b5fd; font-size:13px; font-weight:700; letter-spacing:.12em; }.sw-main h1 { margin:0; font-size:clamp(28px,5vw,40px); }.sw-intro { margin:10px 0 26px; color:#aab3d6; }
+.sw-card { padding:24px; border:1px solid rgba(255,255,255,.12); border-radius:20px; background:rgba(255,255,255,.055); box-shadow:0 20px 60px rgba(0,0,0,.18); }.sw-error { padding:12px 14px; border-radius:10px; color:#fecaca; background:rgba(248,113,113,.14); }.sw-source label { display:grid; gap:8px; margin-bottom:18px; color:#d5daf4; font-size:14px; }
+.sw input:not([type=file]),.sw textarea,.sw select { width:100%; padding:12px 14px; border:1px solid rgba(255,255,255,.14); border-radius:11px; outline:none; background:#101428; color:#fff; font:inherit; }.sw textarea { resize:vertical; line-height:1.55; }.sw input:focus,.sw textarea:focus,.sw select:focus { border-color:#818cf8; box-shadow:0 0 0 3px rgba(129,140,248,.17); }.sw input::placeholder,.sw textarea::placeholder { color:#7580a7; }
+.sw-form-row { display:flex; align-items:end; justify-content:space-between; gap:18px; }.sw-form-row label { min-width:140px; }.sw-form-row .sw-file { flex:1; }.sw-file input { display:block; max-width:100%; margin-top:8px; color:#aab3d6; }.sw-source > button,.sw-finished button { border:0; background:linear-gradient(120deg,#6366f1,#a855f7 65%,#ec4899); }.sw-upload-hint { margin:0 0 16px; color:#8994b8; font-size:12px; }.sw-document-list { list-style:none; margin:0 0 18px; padding:0; }.sw-document-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 10px; border:1px solid rgba(255,255,255,.09); border-radius:9px; color:#cbd2ef; font-size:13px; }.sw-document-list li+li { margin-top:7px; }.sw-document-list li span { overflow-wrap:anywhere; }.sw-document-list button { flex-shrink:0; padding:4px 10px; color:#fca5a5; }
+.sw-chat { display:flex; flex-direction:column; height:min(68vh,680px); min-height:400px; padding:0; overflow:hidden; }.sw-chat-sources { flex-shrink:0; max-height:220px; overflow:auto; padding:16px 18px 0; border-bottom:1px solid rgba(255,255,255,.1); }.sw-chat-sources .sw-file { display:block; color:#d5daf4; font-size:14px; }.sw-chat-sources .sw-upload-hint { margin-top:10px; }.sw-chat-sources .sw-document-list { margin-bottom:14px; }.sw-messages { flex:1; overflow:auto; padding:22px; }.sw-empty,.sw-thinking { color:#9ba6cb; text-align:center; }.sw-message { width:fit-content; max-width:85%; margin:0 0 14px; padding:12px 15px; border:1px solid rgba(255,255,255,.08); border-radius:15px 15px 15px 4px; background:rgba(255,255,255,.07); }.sw-message.user { margin-left:auto; border-radius:15px 15px 4px 15px; background:rgba(99,102,241,.24); }.sw-message span { color:#a5b4fc; font-size:12px; font-weight:700; }.sw-message p { margin:5px 0 0; white-space:pre-wrap; line-height:1.6; }.sw-chat-form { display:flex; align-items:end; gap:12px; padding:14px; border-top:1px solid rgba(255,255,255,.1); }.sw-chat-form textarea { flex:1; }.sw-chat-form button { min-height:46px; }
+.sw-result { margin:18px 0 24px; color:#e1e5fa; white-space:pre-wrap; line-height:1.75; }.sw-secondary { margin-right:10px; }.sw-review { text-align:center; }.sw-counter { color:#aab3d6; }.sw-flashcard { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; min-height:260px; gap:18px; padding:32px!important; background:linear-gradient(140deg,rgba(99,102,241,.25),rgba(168,85,247,.16))!important; }.sw-flashcard small { color:#c4b5fd; letter-spacing:.15em; }.sw-flashcard .sw-concept { letter-spacing:0; color:#a5b4fc; font-size:12px; }.sw-flashcard strong { font-size:clamp(20px,4vw,30px); line-height:1.45; }.sw-flashcard span { color:#aab3d6; font-size:13px; }.sw-citation { display:block; color:#9ba6cb; font-size:12px; line-height:1.45; }.sw-actions { display:flex; justify-content:center; gap:10px; margin-top:20px; }.sw-options { display:grid; gap:10px; margin:22px 0; }.sw-options button { text-align:left; }.sw-options button.correct { border-color:#34d399; background:rgba(16,185,129,.2); }.sw-options button.incorrect { border-color:#f87171; background:rgba(239,68,68,.18); }.sw-explain { color:#cbd5e1; line-height:1.55; }.sw-finished { text-align:center; }.sw-finished>span { font-size:38px; }.sw-finished h2 { margin:8px 0; }.sw-finished strong { display:block; margin:14px; font-size:42px; color:#c4b5fd; }.sw-finished p { color:#aab3d6; }
+.sw-saved { margin-top:18px; }.sw-saved ul { list-style:none; margin:0; padding:0; }.sw-saved li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid rgba(255,255,255,.08); }.sw-saved li span { line-height:1.5; }
+@media(max-width:600px) { .sw-main { padding-top:36px; }.sw-card { padding:18px; }.sw-account { display:none; }.sw-form-row { align-items:stretch; flex-direction:column; }.sw-form-row label { width:100%; }.sw-chat { min-height:360px; }.sw-chat-form { align-items:stretch; flex-direction:column; }.sw-actions { flex-direction:column; }.sw-message { max-width:95%; } }
+@media(prefers-reduced-motion:reduce) { .sw * { scroll-behavior:auto!important; } }
+`;
