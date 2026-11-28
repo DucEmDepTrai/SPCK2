@@ -34,8 +34,25 @@ const TITLES = {
   quiz: ["Quiz / Luyện đề", "📝"],
 };
 
+const CHAT_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_CHAT_IMAGES = 4;
+const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CHAT_IMAGES_TOTAL_BYTES = 10 * 1024 * 1024;
+
 function messageOf(error) {
   return error?.message || "Có lỗi xảy ra. Vui lòng thử lại.";
+}
+
+function readImageAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error(`Không đọc được ảnh "${file.name}".`));
+    };
+    reader.onerror = () => reject(reader.error || new Error(`Không đọc được ảnh "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function StudyWorkspace({ page, user, onBack }) {
@@ -51,6 +68,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const [savedCards, setSavedCards] = useState([]);
   const [recentSummaries, setRecentSummaries] = useState([]);
   const [chatText, setChatText] = useState("");
+  const [chatImages, setChatImages] = useState([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState(null);
   const [reviewedCards, setReviewedCards] = useState([]);
@@ -232,6 +250,80 @@ export default function StudyWorkspace({ page, user, onBack }) {
     }
   }
 
+  // Kiểm tra giới hạn ảnh rồi tạo dữ liệu xem trước và inlineData cho Gemini.
+  async function addChatImages(files) {
+    const selected = Array.from(files || []);
+    if (!selected.length) return;
+    if (chatBusy) {
+      setError("Đợi AI trả lời xong rồi mới thêm ảnh mới nhé.");
+      return;
+    }
+    if (uploading) {
+      setError("Đang xử lý tệp khác. Vui lòng đợi rồi thử lại.");
+      return;
+    }
+    if (chatImages.length + selected.length > MAX_CHAT_IMAGES) {
+      setError(`Mỗi tin nhắn có thể gửi tối đa ${MAX_CHAT_IMAGES} ảnh.`);
+      return;
+    }
+    const unsupported = selected.find((file) => !CHAT_IMAGE_TYPES.has(file.type));
+    if (unsupported) {
+      setError(`Ảnh "${unsupported.name}" chưa được hỗ trợ. Hãy dùng JPG, PNG hoặc WebP.`);
+      return;
+    }
+    const oversized = selected.find((file) => file.size > MAX_CHAT_IMAGE_BYTES);
+    if (oversized) {
+      setError(`Mỗi ảnh phải nhỏ hơn ${MAX_CHAT_IMAGE_BYTES / (1024 * 1024)} MB.`);
+      return;
+    }
+    const currentBytes = chatImages.reduce((sum, image) => sum + image.size, 0);
+    const selectedBytes = selected.reduce((sum, file) => sum + file.size, 0);
+    if (currentBytes + selectedBytes > MAX_CHAT_IMAGES_TOTAL_BYTES) {
+      setError(`Tổng dung lượng ảnh trong một tin nhắn không được vượt quá ${MAX_CHAT_IMAGES_TOTAL_BYTES / (1024 * 1024)} MB.`);
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+    try {
+      const loaded = await Promise.all(
+        selected.map(async (file, index) => {
+          const preview = await readImageAsDataUrl(file);
+          const data = preview.split(",", 2)[1];
+          if (!data) throw new Error(`Ảnh "${file.name}" không có dữ liệu hợp lệ.`);
+          return {
+            id: `${Date.now()}-${index}-${file.size}`,
+            name: file.name || `Ảnh ${index + 1}`,
+            size: file.size,
+            preview,
+            inlineData: { mimeType: file.type, data },
+          };
+        }),
+      );
+      setChatImages((current) => [...current, ...loaded]);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  // Chặn thao tác dán ảnh mặc định và đưa ảnh clipboard vào danh sách chờ gửi.
+  function pasteChatImages(event) {
+    const images = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!images.length) return;
+    event.preventDefault();
+    addChatImages(images);
+  }
+
+  // Gỡ ảnh chưa gửi khỏi danh sách đính kèm.
+  function removeChatImage(id) {
+    setChatImages((current) => current.filter((image) => image.id !== id));
+  }
+
   async function submitStudyAction(event, action) {
     // Dùng cùng bộ nguồn để tạo tóm tắt, flashcard hoặc quiz theo trang hiện tại.
     event.preventDefault();
@@ -301,10 +393,10 @@ export default function StudyWorkspace({ page, user, onBack }) {
   }
 
   async function sendMessage(event) {
-    // Gửi câu hỏi cùng tài liệu; nhận câu trả lời dạng streaming rồi lưu lịch sử.
+    // Gửi câu hỏi, tài liệu và ảnh; chỉ lưu tên ảnh trong lịch sử, không lưu dữ liệu ảnh.
     event.preventDefault();
     const prompt = chatText.trim();
-    if (!prompt || chatBusy) return;
+    if ((!prompt && !chatImages.length) || chatBusy) return;
     if (!draftLoaded) {
       setError("Đang khôi phục tài liệu đã lưu. Vui lòng đợi một chút rồi thử lại.");
       return;
@@ -313,22 +405,29 @@ export default function StudyWorkspace({ page, user, onBack }) {
       setError(`Tổng nội dung tài liệu vượt quá ${MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự.`);
       return;
     }
+    const requestPrompt = prompt || "Hãy mô tả và phân tích nội dung của hình ảnh được đính kèm.";
+    const displayPrompt = [
+      prompt || "Hãy phân tích ảnh đính kèm.",
+      ...chatImages.map((image) => `[Ảnh: ${image.name}]`),
+    ].join("\n");
+    const imageSources = chatImages.map(({ name, inlineData }) => ({ name, inlineData }));
     setError("");
     setChatText("");
     setChatBusy(true);
-    setStreamingMessage({ question: prompt, answer: "" });
+    setStreamingMessage({ question: displayPrompt, answer: "" });
     try {
-      const answer = await tutorChat(prompt, messages, documents, (chunk) => {
+      const answer = await tutorChat(requestPrompt, messages, [...documents, ...imageSources], (chunk) => {
         setStreamingMessage((current) =>
           current ? { ...current, answer: current.answer + chunk } : current,
         );
       });
       setStreamingMessage(null);
+      setChatImages([]);
       const now = Date.now();
       setMessages((current) => {
         const next = [
           ...current,
-          { id: `sent-${now}`, role: "user", text: prompt },
+          { id: `sent-${now}`, role: "user", text: displayPrompt },
           { id: `reply-${now + 1}`, role: "assistant", text: answer },
         ].slice(-50);
         saveChatHistory(user.uid, next).catch((err) => {
@@ -336,7 +435,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
         });
         return next;
       });
-      saveChatExchange(user.uid, prompt, answer).catch((err) => {
+      saveChatExchange(user.uid, displayPrompt, answer).catch((err) => {
         setError(`Tin nhắn đã hiển thị nhưng chưa lưu được: ${messageOf(err)}`);
       });
     } catch (err) {
@@ -451,8 +550,56 @@ export default function StudyWorkspace({ page, user, onBack }) {
               )}
             </div>
             <form className="sw-chat-form" onSubmit={sendMessage}>
-              <textarea value={chatText} onChange={(event) => setChatText(event.target.value)} placeholder="Nhập câu hỏi của bạn…" rows={2} />
-              <button type="submit" disabled={chatBusy || !draftLoaded || !chatText.trim()}>{chatBusy ? "Đang trả lời…" : "Gửi câu hỏi"}</button>
+              {chatImages.length > 0 && (
+                <div className="sw-chat-image-previews" aria-label="Ảnh chờ gửi">
+                  {chatImages.map((image) => (
+                    <div className="sw-chat-image-preview" key={image.id}>
+                      <img src={image.preview} alt={image.name} />
+                      <span title={image.name}>{image.name}</span>
+                      <button
+                        type="button"
+                        disabled={chatBusy || uploading}
+                        aria-label={`Gỡ ảnh ${image.name}`}
+                        onClick={() => removeChatImage(image.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <textarea
+                value={chatText}
+                onChange={(event) => setChatText(event.target.value)}
+                onPaste={pasteChatImages}
+                placeholder="Nhập câu hỏi hoặc dán ảnh bằng Ctrl+V…"
+                rows={2}
+              />
+              <div className="sw-chat-form-actions">
+                <label className="sw-chat-image-button">
+                  + Chọn ảnh
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={chatBusy || uploading}
+                    onChange={(event) => {
+                      addChatImages(event.target.files);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={chatBusy || uploading || !draftLoaded || (!chatText.trim() && !chatImages.length)}
+                >
+                  {chatBusy ? "Đang trả lời…" : "Gửi câu hỏi"}
+                </button>
+              </div>
+              <small className="sw-chat-image-hint">
+                Dán ảnh bằng Ctrl+V hoặc chọn JPG, PNG, WebP. Tối đa 4 ảnh, 5 MB mỗi ảnh và 10 MB tổng.
+                {uploading ? " Đang đọc ảnh…" : ""}
+              </small>
             </form>
           </section>
         ) : result?.type === "summary" ? (
@@ -674,4 +821,19 @@ const CSS = `
 .sw-saved { margin-top:18px; }.sw-saved ul { list-style:none; margin:0; padding:0; }.sw-saved li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid rgba(255,255,255,.08); }.sw-saved li span { line-height:1.5; }
 @media(max-width:600px) { .sw-main { padding-top:36px; }.sw-card { padding:18px; }.sw-account { display:none; }.sw-form-row { align-items:stretch; flex-direction:column; }.sw-form-row label { width:100%; }.sw-chat { min-height:360px; }.sw-chat-form { align-items:stretch; flex-direction:column; }.sw-actions { flex-direction:column; }.sw-message { max-width:95%; } }
 @media(prefers-reduced-motion:reduce) { .sw * { scroll-behavior:auto!important; } }
+.sw-chat-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px 12px; }
+.sw-chat-form textarea { min-height:46px; }
+.sw-chat-form-actions { display:flex; align-items:center; gap:10px; }
+.sw-chat-form-actions button { min-height:46px; }
+.sw-chat-image-button { position:relative; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 12px; border:1px solid rgba(255,255,255,.14); border-radius:12px; color:#d5daf4; background:rgba(255,255,255,.06); font-size:13px; font-weight:600; cursor:pointer; }
+.sw-chat-image-button:hover { background:rgba(129,140,248,.2); }
+.sw-chat-image-button input { position:absolute; width:1px; height:1px; opacity:0; }
+.sw-chat-image-previews,.sw-chat-image-hint { grid-column:1/-1; }
+.sw-chat-image-previews { display:flex; flex-wrap:wrap; gap:8px; }
+.sw-chat-image-preview { position:relative; display:flex; align-items:center; gap:8px; max-width:220px; padding:5px 30px 5px 5px; border:1px solid rgba(255,255,255,.12); border-radius:10px; background:rgba(255,255,255,.05); }
+.sw-chat-image-preview img { width:48px; height:48px; border-radius:6px; object-fit:cover; }
+.sw-chat-image-preview span { overflow:hidden; color:#cbd2ef; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.sw-chat-image-preview button { position:absolute; top:4px; right:4px; min-width:22px; min-height:22px; padding:0; }
+.sw-chat-image-hint { color:#8994b8; font-size:11px; }
+@media(max-width:600px) { .sw-chat-form { grid-template-columns:1fr; }.sw-chat-form-actions { justify-content:space-between; } }
 `;

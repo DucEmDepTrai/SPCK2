@@ -30,13 +30,25 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ### Workspace học tập: Chat, Tóm tắt, Flashcard và Quiz
 
-- [`StudyWorkspace`](src/components/StudyWorkspace.jsx#L41) là màn hình dùng chung cho bốn chức năng; prop `page` quyết định giao diện và hành động.
-- `addDocuments` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L147) kiểm tra giới hạn tệp, trích xuất văn bản và lưu tài liệu vào bản nháp.
-- `removeDocument` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L218) gỡ tài liệu khỏi phiên học và cập nhật bản nháp.
-- `submitStudyAction` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L235) gọi AI để tóm tắt, tạo flashcard hoặc tạo quiz; các kết quả cần lưu sẽ được ghi vào Firestore.
-- `sendMessage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L303) gửi câu hỏi chat, nhận câu trả lời streaming và lưu lịch sử.
-- `nextQuizQuestion` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L351) chuyển câu hỏi; ở câu cuối thì lưu kết quả và đánh dấu quiz hoàn tất.
+- [`StudyWorkspace`](src/components/StudyWorkspace.jsx#L58) là màn hình dùng chung cho bốn chức năng; prop `page` quyết định giao diện và hành động.
+- `addDocuments` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L165) kiểm tra giới hạn tệp, trích xuất văn bản và lưu tài liệu vào bản nháp.
+- `removeDocument` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L236) gỡ tài liệu khỏi phiên học và cập nhật bản nháp.
+- `submitStudyAction` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L327) gọi AI để tóm tắt, tạo flashcard hoặc tạo quiz; các kết quả cần lưu sẽ được ghi vào Firestore.
+- `sendMessage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L395) gửi câu hỏi chat, nhận câu trả lời streaming và lưu lịch sử.
+- `nextQuizQuestion` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L450) chuyển câu hỏi; ở câu cuối thì lưu kết quả và đánh dấu quiz hoàn tất.
 - [`Quiz`](src/components/Study/Quiz.jsx#L4) là wrapper mỏng, mở `StudyWorkspace` ở chế độ quiz thay vì tạo luồng quiz riêng.
+
+#### Dán ảnh vào AI Chat
+
+1. Mở AI Chat, bấm vào ô nhập câu hỏi rồi nhấn **Ctrl+V** sau khi đã copy ảnh. Có thể bấm **+ Chọn ảnh** để chọn ảnh từ máy.
+2. Ảnh hiện ở phần xem trước; bấm **×** trên ảnh nếu muốn gỡ. Có thể gửi ảnh kèm câu hỏi hoặc chỉ gửi ảnh; trường hợp chỉ có ảnh, ứng dụng tự yêu cầu AI mô tả và phân tích ảnh.
+3. Hỗ trợ JPG/JPEG, PNG và WebP; tối đa 4 ảnh mỗi tin nhắn, 5 MB mỗi ảnh và 10 MB tổng. Giới hạn này giúp tránh yêu cầu gửi lên Gemini quá lớn.
+
+- `readImageAsDataUrl` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L46) đọc file thành Data URL để hiển thị preview và tách dữ liệu base64.
+- `addChatImages` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L254) kiểm tra định dạng/dung lượng, rồi giữ tên ảnh, preview và `inlineData` trong state của trang.
+- `pasteChatImages` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L312) tìm ảnh trong clipboard khi người dùng dán vào ô chat; `removeChatImage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L323) gỡ ảnh khỏi danh sách chờ.
+- `sendMessage` gửi ảnh dưới dạng `inlineData` cùng tài liệu văn bản tới `tutorChat`. [`retrieveRelevantEvidence`](src/knowledge.js#L110) giữ lại nguồn không có text; [`generateText`](src/gemini.js#L247) chuyển `inlineData` thành phần ảnh trong yêu cầu Gemini.
+- Ảnh được gửi tới Gemini để phân tích. Dữ liệu ảnh chỉ nằm trong state tạm của trang, không được lưu vào IndexedDB hay Firestore; lịch sử chỉ ghi câu hỏi và tên ảnh. Nếu đổi trang hoặc tải lại trước khi gửi, ảnh chờ sẽ mất. Nếu gửi thất bại, ảnh vẫn còn để thử lại.
 
 ### Thư viện
 
