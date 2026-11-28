@@ -1,0 +1,73 @@
+# Giải thích các trang và hàm chính
+
+Tài liệu này mô tả luồng hoạt động và các hàm quan trọng của StudyAI. Các liên kết trỏ tới file và dòng code tương ứng để bạn tiện đối chiếu. Comment trong source tập trung giải thích logic đáng chú ý, không lặp lại ý nghĩa hiển nhiên của từng dòng.
+
+## 1. Luồng khởi động và đăng nhập
+
+- [`main.jsx`](src/main.jsx#L7) tạo React root và render component `App`.
+- [`App`](src/App.jsx#L54) theo dõi trạng thái Firebase Auth, hiển thị landing page/đăng nhập hoặc nội dung sau đăng nhập.
+- `openLogin` trong [`App.jsx`](src/App.jsx#L62) mở form đăng nhập và nhớ trang người dùng muốn vào sau khi đăng nhập.
+- `AuthenticatedApp` trong [`App.jsx`](src/App.jsx#L13) tải thống kê Dashboard và chọn giữa Dashboard, Thư viện hoặc Workspace.
+- [`firebase.js`](src/firebase.js#L15) khởi tạo Firebase từ biến môi trường; `loginWithGoogle`, `loginWithEmail`, `registerWithEmail`, `logout` lần lượt xử lý xác thực ở [`firebase.js`](src/firebase.js#L70), [`firebase.js`](src/firebase.js#L73), [`firebase.js`](src/firebase.js#L76) và [`firebase.js`](src/firebase.js#L83).
+- `toVietnamese` và `run` trong [`firebase.js`](src/firebase.js#L42) và [`firebase.js`](src/firebase.js#L61) đổi lỗi Firebase thành thông báo tiếng Việt.
+
+## 2. Các trang giao diện
+
+### Landing page và đăng nhập
+
+- [`Header`](src/components/WelcomePage/header.jsx#L13) hiển thị menu điều hướng; callback `onFeature` chuyển trang mà không tải lại ứng dụng.
+- [`Welcome`](src/components/WelcomePage/welcome.jsx#L9) hiển thị giới thiệu và các lối tắt chức năng.
+- [`Login`](src/components/WelcomePage/login.jsx#L4) quản lý form đăng nhập/đăng ký, kiểm tra dữ liệu cơ bản rồi gọi callback từ `App`.
+- `handleSubmit` trong [`login.jsx`](src/components/WelcomePage/login.jsx#L25) gửi thông tin form và hiển thị trạng thái chờ/lỗi.
+- `handleGoogle` trong [`login.jsx`](src/components/WelcomePage/login.jsx#L49) gọi luồng đăng nhập Google.
+
+### Dashboard
+
+- [`Dashboard`](src/components/Dashboard/dashboard.jsx#L70) hiển thị thống kê, hoạt động gần đây, mục tiêu và các lối tắt.
+- `greeting` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L57) tạo lời chào theo giờ; `initials` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L66) tạo chữ viết tắt tên người dùng.
+- `go` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L84) chuyển thao tác click thành điều hướng nội bộ.
+- Dữ liệu hiển thị được tổng hợp ở `makeDashboardData` trong [`db.js`](src/db.js#L68), không tính trực tiếp trong component.
+
+### Workspace học tập: Chat, Tóm tắt, Flashcard và Quiz
+
+- [`StudyWorkspace`](src/components/StudyWorkspace.jsx#L41) là màn hình dùng chung cho bốn chức năng; prop `page` quyết định giao diện và hành động.
+- `addDocuments` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L147) kiểm tra giới hạn tệp, trích xuất văn bản và lưu tài liệu vào bản nháp.
+- `removeDocument` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L218) gỡ tài liệu khỏi phiên học và cập nhật bản nháp.
+- `submitStudyAction` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L235) gọi AI để tóm tắt, tạo flashcard hoặc tạo quiz; các kết quả cần lưu sẽ được ghi vào Firestore.
+- `sendMessage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L303) gửi câu hỏi chat, nhận câu trả lời streaming và lưu lịch sử.
+- `nextQuizQuestion` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L351) chuyển câu hỏi; ở câu cuối thì lưu kết quả và đánh dấu quiz hoàn tất.
+- [`Quiz`](src/components/Study/Quiz.jsx#L4) là wrapper mỏng, mở `StudyWorkspace` ở chế độ quiz thay vì tạo luồng quiz riêng.
+
+### Thư viện
+
+- [`StudyLibrary`](src/components/StudyLibrary.jsx#L36) đăng ký lắng nghe flashcard/ghi chú đã lưu, lọc theo loại và tìm kiếm.
+- `groupFlashcards` trong [`StudyLibrary.jsx`](src/components/StudyLibrary.jsx#L14) lọc thẻ theo từ khóa rồi gom theo bộ thẻ.
+- `toggleAnswer` trong [`StudyLibrary.jsx`](src/components/StudyLibrary.jsx#L93) bật/tắt đáp án của từng flashcard.
+
+## 3. AI, tài liệu và tìm kiếm ngữ cảnh
+
+- `generateText` trong [`gemini.js`](src/gemini.js#L217) là lớp gọi Gemini chung: ghép prompt/tài liệu, áp timeout, thử lại lỗi 503 và đọc phản hồi thường hoặc streaming.
+- `readStream` trong [`gemini.js`](src/gemini.js#L148) đọc từng phần phản hồi để chat hiển thị dần.
+- `tutorChat` trong [`gemini.js`](src/gemini.js#L333) chọn ngữ cảnh liên quan, gửi lịch sử chat gần nhất và kiểm tra trích dẫn nguồn.
+- `summarizeDocument` trong [`gemini.js`](src/gemini.js#L360) chuẩn bị nguồn, tổng hợp thành ghi chú và kiểm tra trích dẫn.
+- `createFlashcards` và `createQuiz` trong [`gemini.js`](src/gemini.js#L391) và [`gemini.js`](src/gemini.js#L448) yêu cầu JSON từ AI rồi kiểm tra cấu trúc đầu ra.
+- `prepareStudyEvidence` trong [`gemini.js`](src/gemini.js#L104) chọn cách đưa tài liệu vào model: gửi trực tiếp, chọn đoạn bao phủ hoặc tóm tắt theo lô.
+- `retrieveRelevantEvidence` trong [`knowledge.js`](src/knowledge.js#L110) chọn các đoạn sát câu hỏi cho chat; `retrieveCoverageEvidence` trong [`knowledge.js`](src/knowledge.js#L135) ưu tiên bao phủ nhiều tài liệu.
+- `splitSourcesIntoBatches` trong [`knowledge.js`](src/knowledge.js#L165) chia nguồn theo giới hạn để xử lý tài liệu lớn; `mapWithConcurrency` trong [`knowledge.js`](src/knowledge.js#L195) chạy số tác vụ song song có giới hạn.
+- [`extractStudyDocument`](src/documents.js#L81) đọc PDF, DOCX, PPTX hoặc TXT và trả văn bản theo cùng một cấu trúc.
+- `loadStudyDraft` và `saveStudyDraft` trong [`documents.js`](src/documents.js#L143) và [`documents.js`](src/documents.js#L163) đọc/ghi bản nháp trong IndexedDB trên trình duyệt hiện tại. Tệp nguồn không được tải lên Firebase bởi các hàm này.
+
+## 4. Lưu trữ và quyền truy cập
+
+- `subscribeDashboard` trong [`db.js`](src/db.js#L43) đăng ký lắng nghe các bộ sưu tập Firestore rồi gửi dữ liệu tổng hợp cho Dashboard.
+- `saveStudyItem`/`saveStudyItems` trong [`db.js`](src/db.js#L126) và [`db.js`](src/db.js#L137) lưu kết quả học cùng hoạt động tương ứng.
+- `saveChatExchange` trong [`db.js`](src/db.js#L154) lưu câu hỏi, câu trả lời và hoạt động chat.
+- `subscribeFlashcards`, `subscribeRecentSummaries`, `subscribeChatHistory` trong [`db.js`](src/db.js#L167), [`db.js`](src/db.js#L175) và [`db.js`](src/db.js#L183) cung cấp dữ liệu realtime cho các trang.
+- `recordStudyMinute` trong [`db.js`](src/db.js#L196) tăng số phút học của ngày hiện tại.
+- [`firestore.rules`](firestore.rules#L1) chỉ cho phép người dùng đã đăng nhập đọc/ghi tài liệu thuộc UID của chính họ.
+
+## 5. Cấu hình và ghi chú
+
+- [`package.json`](package.json#L1) khai báo lệnh chạy (`npm run dev`), build (`npm run build`) và lint.
+- `App.css` và `index.css` hiện đang rỗng; một số component khai báo CSS trong chính file JSX.
+- Các biến cấu hình có tiền tố `VITE_` được đưa vào mã frontend khi build. Không đặt bí mật server-side trong các biến này; file `.env` không nên đưa lên GitHub.
