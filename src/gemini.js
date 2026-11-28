@@ -8,7 +8,7 @@ import {
 
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
-const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-3.6-flash";
+const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 120000; // tóm tắt / flashcard / quiz: sinh nội dung dài hơn
@@ -20,13 +20,16 @@ const DEFAULT_CARD_COUNT = 8;
 const DEFAULT_QUIZ_COUNT = 8;
 // Tóm tắt tài liệu dài theo lô rồi gộp ghi chú để tránh gửi toàn bộ văn bản một lần.
 const SUMMARY_BATCH_CHARS = 72000;
-const SUMMARY_MAP_CONCURRENCY = 4;
+const SUMMARY_MAP_CONCURRENCY = 1;
 
-// Cấu hình mức "thinking": level = "minimal" (nhanh nhất) hoặc "low"
+// Hydrogen không hỗ trợ "minimal", nên ánh xạ yêu cầu đó sang mức "low".
 function thinkingConfigFor(modelName, level = "low") {
   const name = modelName.toLowerCase();
-  const supportsMinimal = /gemini-(?:3(?:\.[0-9]+)?-flash(?:-lite)?|3-flash|4(?:\.[0-9]+)?)/.test(name);
-  if (name.includes("gemini-3") || name.includes("gemini-4")) {
+  if (name.includes("gemini-4")) {
+    return { thinkingLevel: level === "minimal" ? "low" : level };
+  }
+  const supportsMinimal = /gemini-(?:3(?:\.[0-9]+)?-flash(?:-lite)?|3-flash)/.test(name);
+  if (name.includes("gemini-3")) {
     return { thinkingLevel: level === "minimal" && supportsMinimal ? "minimal" : "low" };
   }
   if (name.includes("gemini-2.5")) {
@@ -137,7 +140,10 @@ function throwApiError(response, result) {
     throw new Error(`Không tìm thấy model "${model}". Kiểm tra VITE_GEMINI_MODEL trong file .env.`);
   }
   if (response.status === 429) {
-    throw new Error("Gemini đã hết hạn mức yêu cầu. Vui lòng chờ rồi thử lại.");
+    const detail = result.error?.message ? ` Chi tiết: ${result.error.message}` : "";
+    throw new Error(
+      `Gemini đang giới hạn quota/tốc độ yêu cầu (429). Chờ quota được làm mới hoặc kiểm tra giới hạn của model trong Google AI Studio.${detail}`,
+    );
   }
   if (response.status === 503) {
     throw new Error("Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.");

@@ -47,7 +47,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - `readImageAsDataUrl` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L46) đọc file thành Data URL để hiển thị preview và tách dữ liệu base64.
 - `addChatImages` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L254) kiểm tra định dạng/dung lượng, rồi giữ tên ảnh, preview và `inlineData` trong state của trang.
 - `pasteChatImages` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L312) tìm ảnh trong clipboard khi người dùng dán vào ô chat; `removeChatImage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L323) gỡ ảnh khỏi danh sách chờ.
-- `sendMessage` gửi ảnh dưới dạng `inlineData` cùng tài liệu văn bản tới `tutorChat`. [`retrieveRelevantEvidence`](src/knowledge.js#L110) giữ lại nguồn không có text; [`generateText`](src/gemini.js#L247) chuyển `inlineData` thành phần ảnh trong yêu cầu Gemini.
+- `sendMessage` gửi ảnh dưới dạng `inlineData` cùng tài liệu văn bản tới `tutorChat`. [`retrieveRelevantEvidence`](src/knowledge.js#L110) giữ lại nguồn không có text; [`generateText`](src/gemini.js#L253) chuyển `inlineData` thành phần ảnh trong yêu cầu Gemini.
 - Ảnh được gửi tới Gemini để phân tích. Dữ liệu ảnh chỉ nằm trong state tạm của trang, không được lưu vào IndexedDB hay Firestore; lịch sử chỉ ghi câu hỏi và tên ảnh. Nếu đổi trang hoặc tải lại trước khi gửi, ảnh chờ sẽ mất. Nếu gửi thất bại, ảnh vẫn còn để thử lại.
 
 ### Thư viện
@@ -58,16 +58,24 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ## 3. AI, tài liệu và tìm kiếm ngữ cảnh
 
-- `generateText` trong [`gemini.js`](src/gemini.js#L217) là lớp gọi Gemini chung: ghép prompt/tài liệu, áp timeout, thử lại lỗi 503 và đọc phản hồi thường hoặc streaming.
-- `readStream` trong [`gemini.js`](src/gemini.js#L148) đọc từng phần phản hồi để chat hiển thị dần.
-- `tutorChat` trong [`gemini.js`](src/gemini.js#L333) chọn ngữ cảnh liên quan, gửi lịch sử chat gần nhất và kiểm tra trích dẫn nguồn.
-- `summarizeDocument` trong [`gemini.js`](src/gemini.js#L360) chuẩn bị nguồn, tổng hợp thành ghi chú và kiểm tra trích dẫn.
-- `createFlashcards` và `createQuiz` trong [`gemini.js`](src/gemini.js#L391) và [`gemini.js`](src/gemini.js#L448) yêu cầu JSON từ AI rồi kiểm tra cấu trúc đầu ra.
-- `prepareStudyEvidence` trong [`gemini.js`](src/gemini.js#L104) chọn cách đưa tài liệu vào model: gửi trực tiếp, chọn đoạn bao phủ hoặc tóm tắt theo lô.
+- `generateText` trong [`gemini.js`](src/gemini.js#L223) là lớp gọi Gemini chung: ghép prompt/tài liệu, áp timeout, thử lại lỗi 503 và đọc phản hồi thường hoặc streaming.
+- `readStream` trong [`gemini.js`](src/gemini.js#L154) đọc từng phần phản hồi để chat hiển thị dần.
+- `tutorChat` trong [`gemini.js`](src/gemini.js#L339) chọn ngữ cảnh liên quan, gửi lịch sử chat gần nhất và kiểm tra trích dẫn nguồn.
+- `summarizeDocument` trong [`gemini.js`](src/gemini.js#L366) chuẩn bị nguồn, tổng hợp thành ghi chú và kiểm tra trích dẫn.
+- `createFlashcards` và `createQuiz` trong [`gemini.js`](src/gemini.js#L397) và [`gemini.js`](src/gemini.js#L454) yêu cầu JSON từ AI rồi kiểm tra cấu trúc đầu ra.
+- `prepareStudyEvidence` trong [`gemini.js`](src/gemini.js#L107) chọn cách đưa tài liệu vào model: gửi trực tiếp, chọn đoạn bao phủ hoặc tóm tắt theo lô.
 - `retrieveRelevantEvidence` trong [`knowledge.js`](src/knowledge.js#L110) chọn các đoạn sát câu hỏi cho chat; `retrieveCoverageEvidence` trong [`knowledge.js`](src/knowledge.js#L135) ưu tiên bao phủ nhiều tài liệu.
 - `splitSourcesIntoBatches` trong [`knowledge.js`](src/knowledge.js#L165) chia nguồn theo giới hạn để xử lý tài liệu lớn; `mapWithConcurrency` trong [`knowledge.js`](src/knowledge.js#L195) chạy số tác vụ song song có giới hạn.
 - [`extractStudyDocument`](src/documents.js#L81) đọc PDF, DOCX, PPTX hoặc TXT và trả văn bản theo cùng một cấu trúc.
 - `loadStudyDraft` và `saveStudyDraft` trong [`documents.js`](src/documents.js#L143) và [`documents.js`](src/documents.js#L163) đọc/ghi bản nháp trong IndexedDB trên trình duyệt hiện tại. Tệp nguồn không được tải lên Firebase bởi các hàm này.
+
+### Chạy AI miễn phí và xử lý quota
+
+- Mặc định model là `gemini-4-hydrogen`, model có hỗ trợ free tier theo [model card Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen). `VITE_GEMINI_MODEL` trong `.env` hoặc Vercel có thể ghi đè model mặc định.
+- `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L26) đổi mức `minimal` sang `low` cho Gemini 4 vì Hydrogen chỉ nhận `low`, `medium`, `high`, `xhigh`.
+- `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L23) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn.
+- `throwApiError` trong [`gemini.js`](src/gemini.js#L127) giải thích lỗi 429. Quota Gemini được giới hạn theo request/phút, token/phút và request/ngày; free tier vẫn có giới hạn và đổi model không đảm bảo hết 429. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
+- Đổi `.env` trên máy không tự đổi cấu hình Vercel. Cần đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập
 
