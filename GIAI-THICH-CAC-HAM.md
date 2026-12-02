@@ -71,11 +71,12 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ### Chạy AI miễn phí và xử lý quota
 
-- Mặc định model là `gemini-4-hydrogen`, model có hỗ trợ free tier theo [model card Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen). `VITE_GEMINI_MODEL` trong `.env` hoặc Vercel có thể ghi đè model mặc định.
+- Chat, flashcard và quiz mặc định dùng `gemini-4-hydrogen`; tóm tắt tài liệu dùng `gemini-3.6-flash`. Có thể cấu hình riêng bằng `VITE_GEMINI_MODEL` và `VITE_GEMINI_SUMMARY_MODEL` trong `.env` hoặc Vercel.
+- Với tài liệu dài, các lô trích xuất và bước tổng hợp cuối đều dùng model tóm tắt; các tác vụ học khác vẫn dùng model chính.
 - `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L26) đổi mức `minimal` sang `low` cho Gemini 4 vì Hydrogen chỉ nhận `low`, `medium`, `high`, `xhigh`.
 - `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L23) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn.
 - `throwApiError` trong [`gemini.js`](src/gemini.js#L127) giải thích lỗi 429. Quota Gemini được giới hạn theo request/phút, token/phút và request/ngày; free tier vẫn có giới hạn và đổi model không đảm bảo hết 429. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
-- Đổi `.env` trên máy không tự đổi cấu hình Vercel. Cần đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
+- Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` và `VITE_GEMINI_SUMMARY_MODEL=gemini-3.6-flash` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập
 

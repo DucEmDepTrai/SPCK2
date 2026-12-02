@@ -9,6 +9,7 @@ import {
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
 const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
+const summaryModel = import.meta.env.VITE_GEMINI_SUMMARY_MODEL || "gemini-3.6-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 120000; // tóm tắt / flashcard / quiz: sinh nội dung dài hơn
@@ -91,11 +92,12 @@ function assertMappedSourcesAreCited(content, batch) {
   }
 }
 
-async function mapSourceBatches(sources, instruction, outputTokens = 1000) {
+async function mapSourceBatches(sources, instruction, outputTokens = 1000, modelName = model) {
   // Tóm tắt từng lô nguồn song song có giới hạn và yêu cầu mỗi lô giữ lại trích dẫn.
   const batches = splitSourcesIntoBatches(sources, SUMMARY_BATCH_CHARS);
   return mapWithConcurrency(batches, SUMMARY_MAP_CONCURRENCY, async (batch, index) => {
     const content = await generateText(instruction, batch, {
+      modelName,
       thinking: "minimal",
       generationConfig: { maxOutputTokens: outputTokens, temperature: 0.2 },
     });
@@ -104,7 +106,7 @@ async function mapSourceBatches(sources, instruction, outputTokens = 1000) {
   });
 }
 
-async function prepareStudyEvidence(source, instruction) {
+async function prepareStudyEvidence(source, instruction, modelName = model) {
   // Chọn cách đưa tài liệu vào model: trực tiếp, chọn đoạn bao phủ, hoặc tóm tắt theo lô.
   const sources = normalizeSources(source);
   const textSources = sources.filter((item) => item.text);
@@ -121,20 +123,20 @@ async function prepareStudyEvidence(source, instruction) {
       "định nghĩa khái niệm kiến thức chính dữ kiện công thức quy trình ví dụ kết luận",
     );
   }
-  return mapSourceBatches(sources, instruction, 1000);
+  return mapSourceBatches(sources, instruction, 1000, modelName);
 }
 
-function formatQuotaError(result) {
+function formatQuotaError(result, modelName = model) {
   const retrySeconds = result.error?.details?.find((detail) =>
     detail["retryDelay"] || detail["@type"]?.includes("RetryInfo"),
   )?.retryDelay?.replace?.("s", "");
   const retryHint = retrySeconds
     ? ` Hãy thử lại sau khoảng ${retrySeconds} giây.`
     : " Hãy đợi quota được làm mới rồi thử lại.";
-  return `Gemini đã vượt giới hạn quota/tốc độ yêu cầu cho model "${model}".${retryHint} Có thể kiểm tra giới hạn và thay model trong Google AI Studio.`;
+  return `Gemini đã vượt giới hạn quota/tốc độ yêu cầu cho model "${modelName}".${retryHint} Có thể kiểm tra giới hạn và thay model trong Google AI Studio.`;
 }
 
-function throwApiError(response, result) {
+function throwApiError(response, result, modelName = model) {
   // Chuyển các lỗi HTTP phổ biến của Gemini thành thông báo phù hợp với người dùng.
   if (response.status === 400) {
     throw new Error(
@@ -147,10 +149,10 @@ function throwApiError(response, result) {
     );
   }
   if (response.status === 404) {
-    throw new Error(`Không tìm thấy model "${model}". Kiểm tra VITE_GEMINI_MODEL trong file .env.`);
+    throw new Error(`Không tìm thấy model "${modelName}". Kiểm tra tên model trong file .env hoặc Vercel.`);
   }
   if (response.status === 429) {
-    throw new Error(formatQuotaError(result));
+    throw new Error(formatQuotaError(result, modelName));
   }
   if (response.status === 503) {
     throw new Error("Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.");
@@ -158,7 +160,7 @@ function throwApiError(response, result) {
   throw new Error(result.error?.message || `Gemini API gặp lỗi (${response.status}).`);
 }
 
-async function readStream(response, onChunk, touch) {
+async function readStream(response, onChunk, touch, modelName) {
   // Đọc phản hồi SSE từng phần để giao diện chat hiển thị câu trả lời dần dần.
   if (!response.body) throw new Error("Trình duyệt không hỗ trợ nhận câu trả lời dạng streaming.");
 
@@ -181,7 +183,7 @@ async function readStream(response, onChunk, touch) {
       throw new Error("Gemini trả về dữ liệu streaming không hợp lệ.");
     }
     if (result.error) {
-      if (result.error.code === 429) throw new Error(formatQuotaError(result));
+      if (result.error.code === 429) throw new Error(formatQuotaError(result, modelName));
       throw new Error(result.error.message || "Gemini không thể tạo câu trả lời.");
     }
 
@@ -233,7 +235,7 @@ async function readStream(response, onChunk, touch) {
 async function generateText(
   prompt,
   source = [],
-  { onChunk, generationConfig, thinking = "low", timeoutMs = TASK_TIMEOUT_MS } = {},
+  { onChunk, generationConfig, thinking = "low", timeoutMs = TASK_TIMEOUT_MS, modelName = model } = {},
 ) {
   // Tạo yêu cầu Gemini: ghép chỉ dẫn, văn bản nguồn và cấu hình model rồi gọi API.
   if (!apiKey) {
@@ -263,14 +265,14 @@ async function generateText(
     ...sources.filter((item) => item.inlineData).map((item) => ({ inlineData: item.inlineData })),
   ];
 
-  const thinkingConfig = thinkingConfigFor(model, thinking);
+  const thinkingConfig = thinkingConfigFor(modelName, thinking);
   const finalConfig = {
     ...(thinkingConfig ? { thinkingConfig } : {}),
     ...(generationConfig || {}),
   };
 
   const method = onChunk ? "streamGenerateContent?alt=sse&" : "generateContent?";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:${method}key=${encodeURIComponent(apiKey)}`;
 
   // Timeout: tự huỷ request nếu quá lâu không có phản hồi / dữ liệu mới
   const controller = new AbortController();
@@ -307,10 +309,10 @@ async function generateText(
       } catch {
         throw new Error(`Gemini API gặp lỗi (${response.status}).`);
       }
-      throwApiError(response, result);
+      throwApiError(response, result, modelName);
     }
 
-    if (onChunk) return await readStream(response, onChunk, touch);
+    if (onChunk) return await readStream(response, onChunk, touch, modelName);
 
     const result = await response.json();
     const responseText = (result.candidates?.[0]?.content?.parts || [])
@@ -380,6 +382,7 @@ export async function summarizeDocument(source) {
     sources,
     `Tóm lược đầy đủ các kiến thức, định nghĩa, dữ kiện, công thức và kết luận quan trọng trong nhóm tài liệu này. ` +
       `Giữ nguyên ý nghĩa và số liệu; không bổ sung kiến thức ngoài nguồn. Mỗi ý phải giữ nhãn trích dẫn nguồn chính xác.`,
+    summaryModel,
   );
   const summary = await generateText(
     `Tổng hợp toàn bộ nội dung và ghi chú nguồn thành một bản tóm tắt tiếng Việt mạch lạc. ` +
@@ -387,7 +390,11 @@ export async function summarizeDocument(source) {
       `Dùng tiêu đề, ý chính dạng gạch đầu dòng và mục cần ghi nhớ. Giữ nguyên nhãn trích dẫn nguồn; ` +
       `không tự thêm hoặc suy diễn thông tin.`,
     evidence,
-    { thinking: "minimal", generationConfig: { maxOutputTokens: 2400, temperature: 0.2 } },
+    {
+      modelName: summaryModel,
+      thinking: "minimal",
+      generationConfig: { maxOutputTokens: 2400, temperature: 0.2 },
+    },
   );
   assertGroundedOutput(summary, evidence, true);
   return summary;
