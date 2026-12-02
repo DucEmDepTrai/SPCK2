@@ -75,7 +75,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - Với tài liệu dài, các lô trích xuất và bước tổng hợp cuối đều dùng model tóm tắt; các tác vụ học khác vẫn dùng model chính.
 - `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L26) đổi mức `minimal` sang `low` cho Gemini 4 vì Hydrogen chỉ nhận `low`, `medium`, `high`, `xhigh`.
 - `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L23) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn.
-- `throwApiError` trong [`gemini.js`](src/gemini.js#L127) giải thích lỗi 429. Quota Gemini được giới hạn theo request/phút, token/phút và request/ngày; free tier vẫn có giới hạn và đổi model không đảm bảo hết 429. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
+- Nếu Hydrogen gặp quota (429) hoặc quá tải (503, sau các lần thử lại), ứng dụng sẽ chuyển sang Flash; nếu Flash gặp lỗi tương tự khi tóm tắt, ứng dụng sẽ thử Hydrogen. Hai model đều có quota riêng nên chuyển dự phòng không bảo đảm thành công nếu model còn lại cũng hết quota hoặc không khả dụng. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
 - Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` và `VITE_GEMINI_SUMMARY_MODEL=gemini-3.6-flash` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập

@@ -136,6 +136,12 @@ function formatQuotaError(result, modelName = model) {
   return `Gemini đã vượt giới hạn quota/tốc độ yêu cầu cho model "${modelName}".${retryHint} Có thể kiểm tra giới hạn và thay model trong Google AI Studio.`;
 }
 
+function createApiError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
 function throwApiError(response, result, modelName = model) {
   // Chuyển các lỗi HTTP phổ biến của Gemini thành thông báo phù hợp với người dùng.
   if (response.status === 400) {
@@ -152,10 +158,13 @@ function throwApiError(response, result, modelName = model) {
     throw new Error(`Không tìm thấy model "${modelName}". Kiểm tra tên model trong file .env hoặc Vercel.`);
   }
   if (response.status === 429) {
-    throw new Error(formatQuotaError(result, modelName));
+    throw createApiError(formatQuotaError(result, modelName), response.status);
   }
   if (response.status === 503) {
-    throw new Error("Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.");
+    throw createApiError(
+      "Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.",
+      response.status,
+    );
   }
   throw new Error(result.error?.message || `Gemini API gặp lỗi (${response.status}).`);
 }
@@ -183,7 +192,15 @@ async function readStream(response, onChunk, touch, modelName) {
       throw new Error("Gemini trả về dữ liệu streaming không hợp lệ.");
     }
     if (result.error) {
-      if (result.error.code === 429) throw new Error(formatQuotaError(result, modelName));
+      if (result.error.code === 429) {
+        throw createApiError(formatQuotaError(result, modelName), result.error.code);
+      }
+      if (result.error.code === 503) {
+        throw createApiError(
+          "Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.",
+          result.error.code,
+        );
+      }
       throw new Error(result.error.message || "Gemini không thể tạo câu trả lời.");
     }
 
@@ -235,7 +252,14 @@ async function readStream(response, onChunk, touch, modelName) {
 async function generateText(
   prompt,
   source = [],
-  { onChunk, generationConfig, thinking = "low", timeoutMs = TASK_TIMEOUT_MS, modelName = model } = {},
+  {
+    onChunk,
+    generationConfig,
+    thinking = "low",
+    timeoutMs = TASK_TIMEOUT_MS,
+    modelName = model,
+    fallbackModel = modelName === model ? summaryModel : model,
+  } = {},
 ) {
   // Tạo yêu cầu Gemini: ghép chỉ dẫn, văn bản nguồn và cấu hình model rồi gọi API.
   if (!apiKey) {
@@ -292,6 +316,8 @@ async function generateText(
     }),
   };
 
+  let streamedContent = false;
+
   try {
     touch();
     let response;
@@ -307,12 +333,22 @@ async function generateText(
       try {
         result = await response.json();
       } catch {
-        throw new Error(`Gemini API gặp lỗi (${response.status}).`);
+        throw createApiError(`Gemini API gặp lỗi (${response.status}).`, response.status);
       }
       throwApiError(response, result, modelName);
     }
 
-    if (onChunk) return await readStream(response, onChunk, touch, modelName);
+    if (onChunk) {
+      return await readStream(
+        response,
+        (chunk) => {
+          streamedContent = true;
+          onChunk(chunk);
+        },
+        touch,
+        modelName,
+      );
+    }
 
     const result = await response.json();
     const responseText = (result.candidates?.[0]?.content?.parts || [])
@@ -323,6 +359,21 @@ async function generateText(
     if (!responseText) throw new Error("AI chưa tạo được câu trả lời. Vui lòng thử lại.");
     return responseText;
   } catch (error) {
+    if (
+      fallbackModel &&
+      fallbackModel !== modelName &&
+      [429, 503].includes(error?.status) &&
+      !streamedContent
+    ) {
+      return generateText(prompt, source, {
+        onChunk,
+        generationConfig,
+        thinking,
+        timeoutMs,
+        modelName: fallbackModel,
+        fallbackModel: null,
+      });
+    }
     if (error?.name === "AbortError") {
       throw new Error("AI phản hồi quá lâu. Vui lòng kiểm tra mạng hoặc thử lại.", { cause: error });
     }
