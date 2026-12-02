@@ -8,7 +8,7 @@ import {
 
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
-const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
+const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.5-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 120000; // tóm tắt / flashcard / quiz: sinh nội dung dài hơn
@@ -124,6 +124,16 @@ async function prepareStudyEvidence(source, instruction) {
   return mapSourceBatches(sources, instruction, 1000);
 }
 
+function formatQuotaError(result) {
+  const retrySeconds = result.error?.details?.find((detail) =>
+    detail["retryDelay"] || detail["@type"]?.includes("RetryInfo"),
+  )?.retryDelay?.replace?.("s", "");
+  const retryHint = retrySeconds
+    ? ` Hãy thử lại sau khoảng ${retrySeconds} giây.`
+    : " Hãy đợi quota được làm mới rồi thử lại.";
+  return `Gemini đã vượt giới hạn quota/tốc độ yêu cầu cho model "${model}".${retryHint} Có thể kiểm tra giới hạn và thay model trong Google AI Studio.`;
+}
+
 function throwApiError(response, result) {
   // Chuyển các lỗi HTTP phổ biến của Gemini thành thông báo phù hợp với người dùng.
   if (response.status === 400) {
@@ -140,10 +150,7 @@ function throwApiError(response, result) {
     throw new Error(`Không tìm thấy model "${model}". Kiểm tra VITE_GEMINI_MODEL trong file .env.`);
   }
   if (response.status === 429) {
-    const detail = result.error?.message ? ` Chi tiết: ${result.error.message}` : "";
-    throw new Error(
-      `Gemini đang giới hạn quota/tốc độ yêu cầu (429). Chờ quota được làm mới hoặc kiểm tra giới hạn của model trong Google AI Studio.${detail}`,
-    );
+    throw new Error(formatQuotaError(result));
   }
   if (response.status === 503) {
     throw new Error("Gemini đang quá tải dù đã thử lại tự động. Vui lòng đợi một chút rồi gửi lại.");
@@ -173,7 +180,10 @@ async function readStream(response, onChunk, touch) {
     } catch {
       throw new Error("Gemini trả về dữ liệu streaming không hợp lệ.");
     }
-    if (result.error) throw new Error(result.error.message || "Gemini không thể tạo câu trả lời.");
+    if (result.error) {
+      if (result.error.code === 429) throw new Error(formatQuotaError(result));
+      throw new Error(result.error.message || "Gemini không thể tạo câu trả lời.");
+    }
 
     const text = (result.candidates?.[0]?.content?.parts || [])
       .filter((part) => !part.thought) // bỏ phần "suy nghĩ" của model nếu có
