@@ -8,7 +8,7 @@ import {
 
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
-const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.5-flash";
+const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-3.6-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 120000; // tóm tắt / flashcard / quiz: sinh nội dung dài hơn
