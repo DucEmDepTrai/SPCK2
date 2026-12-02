@@ -468,6 +468,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
     source,
     `Trích xuất định nghĩa, kiến thức trọng tâm, dữ kiện, công thức, quy trình và ví dụ cần nhớ. ` +
       `Giữ nguyên nhãn nguồn và chỉ ghi điều được tài liệu hỗ trợ.`,
+    summaryModel,
   );
   const references = new Set(
     evidence.flatMap((item) => extractReferenceLabels(item.text || "")),
@@ -484,6 +485,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
         `Chỉ trả về JSON array theo mẫu [{"front":"câu hỏi","back":"câu trả lời","concept":"khái niệm","source":"[tên tài liệu, đoạn 1]"}].`,
       evidence,
         {
+          modelName: summaryModel,
           thinking: "minimal",
           generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2000, temperature: 0.4 },
         },
@@ -525,6 +527,7 @@ export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
     source,
     `Trích xuất định nghĩa, kiến thức trọng tâm, dữ kiện, công thức, quy trình và ví dụ cần nhớ. ` +
       `Giữ nguyên nhãn nguồn và chỉ ghi điều được tài liệu hỗ trợ.`,
+    summaryModel,
   );
   const references = new Set(
     evidence.flatMap((item) => extractReferenceLabels(item.text || "")),
@@ -537,6 +540,7 @@ export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
         `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]"}].`,
       evidence,
         {
+          modelName: summaryModel,
           thinking: "minimal",
           generationConfig: { responseMimeType: "application/json", maxOutputTokens: 3500, temperature: 0.4 },
         },
