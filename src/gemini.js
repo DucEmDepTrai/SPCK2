@@ -491,7 +491,7 @@ export async function summarizeDocument(source) {
     evidence,
     {
       modelName: summaryModel,
-      thinking: "high",
+      thinking: "medium",
       generationConfig: { maxOutputTokens: 8192, temperature: 0.1 },
     },
   );
@@ -576,7 +576,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
       evidence,
       {
         modelName: summaryModel,
-        thinking: "high",
+        thinking: "medium",
         generationConfig: {
           responseMimeType: "application/json",
           maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
