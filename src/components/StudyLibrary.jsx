@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { subscribeFlashcards, subscribeRecentSummaries } from "../db";
+import { subscribeFlashcards, subscribeRecentQuizzes, subscribeRecentSummaries } from "../db";
 
 function savedDate(value) {
   if (!value?.toDate) return "Vừa lưu";
@@ -37,8 +37,10 @@ export default function StudyLibrary({ user, onBack }) {
   // Tải dữ liệu đã lưu theo tài khoản và quản lý bộ lọc/tìm kiếm trong thư viện.
   const [flashcards, setFlashcards] = useState([]);
   const [summaries, setSummaries] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);
   const [flashcardsLoaded, setFlashcardsLoaded] = useState(false);
   const [summariesLoaded, setSummariesLoaded] = useState(false);
+  const [quizzesLoaded, setQuizzesLoaded] = useState(false);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -68,9 +70,21 @@ export default function StudyLibrary({ user, onBack }) {
         setSummariesLoaded(true);
       },
     );
+    const unsubscribeQuizzes = subscribeRecentQuizzes(
+      user.uid,
+      (items) => {
+        setQuizzes(items);
+        setQuizzesLoaded(true);
+      },
+      (err) => {
+        setError(err.message || "Không tải được quiz đã lưu.");
+        setQuizzesLoaded(true);
+      },
+    );
     return () => {
       unsubscribeFlashcards();
       unsubscribeSummaries();
+      unsubscribeQuizzes();
     };
   }, [user.uid]);
 
@@ -88,7 +102,23 @@ export default function StudyLibrary({ user, onBack }) {
       ),
     [queryText, summaries],
   );
-  const loading = !flashcardsLoaded || !summariesLoaded;
+  const filteredQuizzes = useMemo(
+    () =>
+      quizzes.filter((quiz) => {
+        const searchable = [
+          quiz.title,
+          ...(quiz.questions || []).flatMap((question) => [
+            question.q,
+            question.explain,
+            question.source,
+            ...(Array.isArray(question.options) ? question.options : []),
+          ]),
+        ].filter((value) => typeof value === "string");
+        return !queryText || searchable.some((value) => value.toLocaleLowerCase("vi").includes(queryText));
+      }),
+    [queryText, quizzes],
+  );
+  const loading = !flashcardsLoaded || !summariesLoaded || !quizzesLoaded;
 
   function toggleAnswer(id) {
     setRevealed((current) => {
@@ -111,7 +141,7 @@ export default function StudyLibrary({ user, onBack }) {
       <main className="lib-main">
         <p className="lib-eyebrow">GÓC HỌC TẬP CỦA BẠN</p>
         <h1>Thư viện học tập</h1>
-        <p className="lib-intro">Flashcard được gom theo bộ; bản tóm tắt được lưu thành ghi chú để xem lại bất cứ lúc nào.</p>
+        <p className="lib-intro">Flashcard, ghi chú tóm tắt và bộ quiz được lưu để bạn xem lại bất cứ lúc nào.</p>
 
         {error && <p className="lib-error" role="alert">{error}</p>}
 
@@ -120,6 +150,7 @@ export default function StudyLibrary({ user, onBack }) {
             {[
               ["all", "Tất cả"],
               ["flashcards", "Flashcard"],
+              ["quizzes", "Quiz"],
               ["notes", "Ghi chú"],
             ].map(([value, label]) => (
               <button
@@ -211,6 +242,77 @@ export default function StudyLibrary({ user, onBack }) {
               </section>
             )}
 
+            {(filter === "all" || filter === "quizzes") && (
+              <section className="lib-section">
+                <div className="lib-section-heading">
+                  <div>
+                    <h2>Bộ quiz</h2>
+                    <p>{quizzes.length} bộ đã lưu</p>
+                  </div>
+                </div>
+                {filteredQuizzes.length ? (
+                  <div className="lib-notes">
+                    {filteredQuizzes.map((quiz) => {
+                      const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
+                      const total = quiz.total ?? questions.length;
+                      return (
+                        <details className="lib-note" key={quiz.id}>
+                          <summary>
+                            <span className="lib-note-icon" aria-hidden="true">📝</span>
+                            <span className="lib-note-heading">
+                              <strong>{quiz.title || "Quiz chưa có tiêu đề"}</strong>
+                              <small>
+                                {savedDate(quiz.createdAt)} · {total} câu
+                                {typeof quiz.score === "number" ? ` · Điểm ${quiz.score}/${total}` : " · Chưa hoàn thành"}
+                              </small>
+                              <span>{questions[0]?.q || "Mở để xem bộ câu hỏi đã lưu."}</span>
+                            </span>
+                            <span className="lib-chevron" aria-hidden="true">⌄</span>
+                          </summary>
+                          {questions.length ? (
+                            <div className="lib-quiz-content">
+                              {questions.map((question, index) => (
+                                <article className="lib-quiz-question" key={`${quiz.id}-${index}`}>
+                                  <div className="lib-card-topline">
+                                    <span>CÂU {index + 1}</span>
+                                    {question.source && <span className="lib-concept">{question.source}</span>}
+                                  </div>
+                                  <h3>{question.q}</h3>
+                                  <ol type="A">
+                                    {(question.options || []).map((option, optionIndex) => (
+                                      <li
+                                        className={optionIndex === question.answer ? "is-correct" : ""}
+                                        key={`${quiz.id}-${index}-${optionIndex}`}
+                                      >
+                                        {option}
+                                      </li>
+                                    ))}
+                                  </ol>
+                                  <p className="lib-quiz-answer">
+                                    <strong>Đáp án:</strong>{" "}
+                                    {String.fromCharCode(65 + question.answer)}. {question.options?.[question.answer]}
+                                  </p>
+                                  {question.explain && <p className="lib-quiz-explain">{question.explain}</p>}
+                                </article>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="lib-note-content">
+                              Bản ghi cũ chỉ lưu điểm, chưa có nội dung câu hỏi để xem lại.
+                            </div>
+                          )}
+                        </details>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="lib-empty">
+                    {search ? "Không tìm thấy quiz phù hợp." : "Chưa có quiz. Tạo quiz ở mục Luyện đề để lưu tại đây."}
+                  </p>
+                )}
+              </section>
+            )}
+
             {(filter === "all" || filter === "notes") && (
               <section className="lib-section">
                 <div className="lib-section-heading">
@@ -263,6 +365,7 @@ const CSS = `
 .lib-content { display:grid; gap:30px; }.lib-section-heading { display:flex; align-items:end; justify-content:space-between; margin-bottom:12px; }.lib-section-heading h2 { margin:0; font-size:19px; }.lib-section-heading p { margin:4px 0 0; color:#8792b7; font-size:13px; }
 .lib-groups,.lib-notes { display:grid; gap:10px; }.lib-deck,.lib-note { overflow:hidden; border:1px solid rgba(255,255,255,.1); border-radius:15px; background:rgba(255,255,255,.045); }.lib-deck>summary,.lib-note>summary { display:flex; align-items:center; gap:13px; min-height:66px; padding:12px 16px; cursor:pointer; list-style:none; }.lib-deck>summary::-webkit-details-marker,.lib-note>summary::-webkit-details-marker { display:none; }.lib-deck[open]>summary,.lib-note[open]>summary { border-bottom:1px solid rgba(255,255,255,.08); }.lib-deck-icon,.lib-note-icon { flex:0 0 38px; width:38px; height:38px; display:grid; place-items:center; padding:9px; border-radius:11px; color:#c4b5fd; background:rgba(129,140,248,.15); }.lib-deck-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:650; }.lib-count { color:#9ba6cb; font-size:13px; white-space:nowrap; }.lib-chevron { color:#8792b7; transition:transform .15s; }.lib-deck[open] .lib-chevron,.lib-note[open] .lib-chevron { transform:rotate(180deg); }
 .lib-card-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px; }.lib-card { padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-card-topline { display:flex; justify-content:space-between; gap:8px; color:#8490b7; font-size:10px; font-weight:700; letter-spacing:.1em; }.lib-concept { overflow:hidden; color:#c4b5fd; text-overflow:ellipsis; white-space:nowrap; letter-spacing:0; }.lib-card h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-reveal { padding:7px 10px!important; color:#c7d2fe!important; font-size:12px!important; }.lib-answer { margin:0 0 12px; padding:12px; border-left:2px solid #818cf8; border-radius:0 8px 8px 0; background:rgba(129,140,248,.08); }.lib-answer strong { color:#c4b5fd; font-size:12px; }.lib-answer p { margin:6px 0; color:#e0e7ff; line-height:1.55; white-space:pre-wrap; }.lib-answer small { color:#8792b7; line-height:1.4; }
+.lib-quiz-content { display:grid; gap:10px; padding:14px; }.lib-quiz-question { padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-quiz-question h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-quiz-question ol { margin:0 0 12px; padding-left:28px; color:#c7cde3; line-height:1.7; }.lib-quiz-question li { padding:2px 7px; border-radius:6px; }.lib-quiz-question li.is-correct { color:#bbf7d0; background:rgba(34,197,94,.12); font-weight:650; }.lib-quiz-answer,.lib-quiz-explain { margin:8px 0 0; color:#dce1f6; font-size:13px; line-height:1.6; white-space:pre-wrap; }.lib-quiz-answer strong { color:#c4b5fd; }.lib-quiz-explain { color:#aab3d6; }
 .lib-note>summary { align-items:flex-start; }.lib-note-icon { margin-top:1px; color:#f0abfc; background:rgba(192,132,252,.14); }.lib-note-heading { display:grid; flex:1; min-width:0; gap:5px; }.lib-note-heading strong { color:#f3f4ff; font-size:15px; }.lib-note-heading small { color:#8b96ba; font-size:11px; }.lib-note-heading span { overflow:hidden; color:#aab3d6; font-size:13px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }.lib-note-content { padding:18px 22px 22px; color:#dce1f6; line-height:1.75; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:680px) { .lib-main { padding-top:34px; }.lib-toolbar { align-items:stretch; flex-direction:column; }.lib-search { flex-basis:auto; }.lib-card-list { grid-template-columns:1fr; }.lib-account { display:none; }.lib-note>summary { padding:12px; } }
 @media(prefers-reduced-motion:reduce) { .lib-chevron { transition:none; } }

@@ -52,7 +52,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ### Thư viện
 
-- [`StudyLibrary`](src/components/StudyLibrary.jsx#L36) đăng ký lắng nghe flashcard/ghi chú đã lưu, lọc theo loại và tìm kiếm.
+- [`StudyLibrary`](src/components/StudyLibrary.jsx) đăng ký lắng nghe flashcard, ghi chú và quiz đã lưu; hỗ trợ lọc, tìm kiếm, xem đáp án và giải thích quiz.
 - `groupFlashcards` trong [`StudyLibrary.jsx`](src/components/StudyLibrary.jsx#L14) lọc thẻ theo từ khóa rồi gom theo bộ thẻ.
 - `toggleAnswer` trong [`StudyLibrary.jsx`](src/components/StudyLibrary.jsx#L93) bật/tắt đáp án của từng flashcard.
 
@@ -83,11 +83,13 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 ## 4. Lưu trữ và quyền truy cập
 
 - `subscribeDashboard` trong [`db.js`](src/db.js#L43) đăng ký lắng nghe các bộ sưu tập Firestore rồi gửi dữ liệu tổng hợp cho Dashboard.
-- `saveStudyItem`/`saveStudyItems` trong [`db.js`](src/db.js#L126) và [`db.js`](src/db.js#L137) lưu kết quả học cùng hoạt động tương ứng.
-- Bản tóm tắt, flashcard và kết quả quiz được hiển thị ngay sau khi tạo; nếu Firestore không lưu được, ứng dụng vẫn giữ kết quả và báo lỗi lưu riêng.
-- `saveChatExchange` trong [`db.js`](src/db.js#L154) lưu câu hỏi, câu trả lời và hoạt động chat.
-- `subscribeFlashcards`, `subscribeRecentSummaries`, `subscribeChatHistory` trong [`db.js`](src/db.js#L167), [`db.js`](src/db.js#L175) và [`db.js`](src/db.js#L183) cung cấp dữ liệu realtime cho các trang.
-- `recordStudyMinute` trong [`db.js`](src/db.js#L196) tăng số phút học của ngày hiện tại.
+- `saveStudyItem`/`saveStudyItems` trong [`db.js`](src/db.js#L134) và [`db.js`](src/db.js#L145) lưu kết quả học cùng hoạt động tương ứng.
+- Quiz được lưu kèm câu hỏi, lựa chọn, đáp án và giải thích ngay khi tạo; khi hoàn thành, `updateQuizResult` trong [`db.js`](src/db.js#L158) cập nhật điểm trên cùng bản ghi. Nếu lần lưu ban đầu lỗi, ứng dụng vẫn giữ quiz để làm và thử lưu cả nội dung lẫn điểm khi hoàn thành.
+- Bản tóm tắt, flashcard và quiz được hiển thị ngay sau khi tạo; nếu Firestore không lưu được, ứng dụng vẫn giữ kết quả và báo lỗi lưu riêng.
+- Điểm trung bình trên Dashboard chỉ tính quiz có điểm và tổng số câu hợp lệ, không tính bộ quiz chưa hoàn thành.
+- `saveChatExchange` trong [`db.js`](src/db.js#L176) lưu câu hỏi, câu trả lời và hoạt động chat.
+- `subscribeFlashcards`, `subscribeRecentSummaries`, `subscribeRecentQuizzes` và `subscribeChatHistory` trong [`db.js`](src/db.js#L189), [`db.js`](src/db.js#L197), [`db.js`](src/db.js#L205) và [`db.js`](src/db.js#L213) cung cấp dữ liệu realtime cho các trang.
+- `recordStudyMinute` trong [`db.js`](src/db.js#L226) tăng số phút học của ngày hiện tại.
 - [`firestore.rules`](firestore.rules#L1) chỉ cho phép người dùng đã đăng nhập đọc/ghi tài liệu thuộc UID của chính họ.
 
 ## 5. Cấu hình và ghi chú

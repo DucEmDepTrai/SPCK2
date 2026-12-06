@@ -14,6 +14,7 @@ import {
   subscribeChatHistory,
   subscribeFlashcards,
   subscribeRecentSummaries,
+  updateQuizResult,
 } from "../db";
 import {
   extractStudyDocument,
@@ -399,7 +400,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
         }
       } else {
         const questions = await createQuiz(source, count);
-        setResult({
+        const quizResult = {
           type: "quiz",
           title: label,
           questions,
@@ -407,7 +408,24 @@ export default function StudyWorkspace({ page, user, onBack }) {
           selected: null,
           score: 0,
           finished: false,
-        });
+          quizId: null,
+        };
+        setResult(quizResult);
+        try {
+          const quizId = await saveStudyItem(
+            user.uid,
+            "quizzes",
+            { title: label, questions, total: questions.length, score: null, completed: false },
+            { icon: "📝", text: `Tạo ${questions.length} câu quiz từ "${label}"` },
+          );
+          setResult((current) =>
+            current?.type === "quiz" && current.questions === questions
+              ? { ...current, quizId }
+              : current,
+          );
+        } catch (saveError) {
+          setError(`Đã tạo quiz nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
+        }
       }
     } catch (err) {
       setError(messageOf(err));
@@ -483,12 +501,26 @@ export default function StudyWorkspace({ page, user, onBack }) {
     setBusy(true);
     setError("");
     try {
-      await saveStudyItem(
-        user.uid,
-        "quizzes",
-        { title: run.title, score, total: run.questions.length },
-        { icon: "📝", text: `Hoàn thành quiz "${run.title}" – ${score}/${run.questions.length}` },
-      );
+      const activity = {
+        icon: "📝",
+        text: `Hoàn thành quiz "${run.title}" – ${score}/${run.questions.length}`,
+      };
+      if (run.quizId) {
+        await updateQuizResult(user.uid, run.quizId, score, run.questions.length, activity);
+      } else {
+        await saveStudyItem(
+          user.uid,
+          "quizzes",
+          {
+            title: run.title,
+            questions: run.questions,
+            score,
+            total: run.questions.length,
+            completed: true,
+          },
+          activity,
+        );
+      }
     } catch (err) {
       setError(`Quiz đã hoàn thành nhưng chưa lưu được điểm: ${messageOf(err)}`);
     } finally {

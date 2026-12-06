@@ -72,6 +72,9 @@ function makeDashboardData(data) {
   const weekly = days.map((day) => dayMap.get(day.key) || 0);
   const todayKey = dayKey(new Date());
   const quizzes = data.quizzes || [];
+  const completedQuizzes = quizzes.filter(
+    (item) => Number.isFinite(item.score) && Number.isFinite(item.total) && item.total > 0,
+  );
   let streak = 0;
   const today = new Date();
   if (!dayMap.has(todayKey)) today.setDate(today.getDate() - 1);
@@ -97,10 +100,15 @@ function makeDashboardData(data) {
       {
         icon: "quiz",
         label: "Điểm quiz trung bình",
-        value: quizzes.length
-          ? (quizzes.reduce((sum, item) => sum + (item.score / item.total) * 10, 0) / quizzes.length).toFixed(1)
+        value: completedQuizzes.length
+          ? (
+              completedQuizzes.reduce((sum, item) => sum + (item.score / item.total) * 10, 0) /
+              completedQuizzes.length
+            ).toFixed(1)
           : "—",
-        note: quizzes.length ? `Dựa trên ${quizzes.length} bài gần nhất` : "Chưa có bài quiz",
+        note: completedQuizzes.length
+          ? `Dựa trên ${completedQuizzes.length} bài đã hoàn thành gần đây`
+          : "Chưa có bài quiz hoàn thành",
       },
       {
         icon: "document",
@@ -147,6 +155,20 @@ export async function saveStudyItems(uid, name, items, activity) {
   return itemRefs.map((itemRef) => itemRef.id);
 }
 
+export async function updateQuizResult(uid, id, score, total, activity) {
+  const batch = writeBatch(db);
+  const quizRef = doc(db, "users", uid, "quizzes", id);
+  const activityRef = doc(userCollection(uid, "activities"));
+  batch.update(quizRef, {
+    score,
+    total,
+    completed: true,
+    completedAt: serverTimestamp(),
+  });
+  batch.set(activityRef, { ...activity, createdAt: serverTimestamp() });
+  await batch.commit();
+}
+
 export async function reviewFlashcard(uid, id) {
   await updateDoc(doc(db, "users", uid, "flashcards", id), { reviewCount: increment(1) });
 }
@@ -175,6 +197,14 @@ export function subscribeFlashcards(uid, onData, onError) {
 export function subscribeRecentSummaries(uid, onData, onError) {
   return onSnapshot(
     query(userCollection(uid, "summaries"), orderBy("createdAt", "desc"), limit(100)),
+    (snapshot) => onData(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
+    onError,
+  );
+}
+
+export function subscribeRecentQuizzes(uid, onData, onError) {
+  return onSnapshot(
+    query(userCollection(uid, "quizzes"), orderBy("createdAt", "desc"), limit(100)),
     (snapshot) => onData(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
     onError,
   );
