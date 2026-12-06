@@ -67,7 +67,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - `retrieveRelevantEvidence` trong [`knowledge.js`](src/knowledge.js#L110) chọn các đoạn sát câu hỏi cho chat; `retrieveCoverageEvidence` trong [`knowledge.js`](src/knowledge.js#L135) ưu tiên bao phủ nhiều tài liệu.
 - `splitSourcesIntoBatches` trong [`knowledge.js`](src/knowledge.js#L165) chia nguồn theo giới hạn để xử lý tài liệu lớn; `mapWithConcurrency` trong [`knowledge.js`](src/knowledge.js#L195) chạy số tác vụ song song có giới hạn.
 - [`extractStudyDocument`](src/documents.js#L81) đọc PDF, DOCX, PPTX hoặc TXT và trả văn bản theo cùng một cấu trúc.
-- `loadStudyDraft` và `saveStudyDraft` trong [`documents.js`](src/documents.js#L143) và [`documents.js`](src/documents.js#L163) đọc/ghi bản nháp trong IndexedDB trên trình duyệt hiện tại. Tệp nguồn không được tải lên Firebase bởi các hàm này.
+- `loadStudyDraft` và `saveStudyDraft` trong [`documents.js`](src/documents.js#L143) và [`documents.js`](src/documents.js#L163) đọc/ghi bản nháp cục bộ trong IndexedDB.
 
 ### Chạy AI miễn phí và xử lý quota
 
@@ -84,6 +84,8 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 - `subscribeDashboard` trong [`db.js`](src/db.js#L43) đăng ký lắng nghe các bộ sưu tập Firestore rồi gửi dữ liệu tổng hợp cho Dashboard.
 - `saveStudyItem`/`saveStudyItems` trong [`db.js`](src/db.js#L134) và [`db.js`](src/db.js#L145) lưu kết quả học cùng hoạt động tương ứng.
+- `loadCloudStudyDraft`/`saveCloudStudyDraft` trong [`db.js`](src/db.js#L242) và [`db.js`](src/db.js#L270) đồng bộ văn bản trích xuất và bản nháp theo tài khoản Firestore; nội dung được chia nhỏ để đáp ứng giới hạn kích thước mỗi tài liệu. Tệp gốc không được tải lên.
+- Bản nháp giữ bản sao cục bộ và đồng bộ cloud sau khi người dùng ngừng nhập; Firestore dùng hạn mức miễn phí của Firebase, không cần thêm biến môi trường hay Firebase Storage.
 - Quiz được lưu kèm câu hỏi, lựa chọn, đáp án và giải thích ngay khi tạo; khi hoàn thành, `updateQuizResult` trong [`db.js`](src/db.js#L158) cập nhật điểm trên cùng bản ghi. Nếu lần lưu ban đầu lỗi, ứng dụng vẫn giữ quiz để làm và thử lưu cả nội dung lẫn điểm khi hoàn thành.
 - Bản tóm tắt, flashcard và quiz được hiển thị ngay sau khi tạo; nếu Firestore không lưu được, ứng dụng vẫn giữ kết quả và báo lỗi lưu riêng.
 - Điểm trung bình trên Dashboard chỉ tính quiz có điểm và tổng số câu hợp lệ, không tính bộ quiz chưa hoàn thành.

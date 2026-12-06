@@ -122,7 +122,7 @@ export const MAX_STUDY_FILES = 100;
 export const MAX_STUDY_TOTAL_BYTES = 50 * 1024 * 1024;
 export const MAX_STUDY_TOTAL_TEXT_CHARS = 2_000_000;
 
-// Bản nháp và tài liệu được giữ trong IndexedDB trên trình duyệt/thiết bị hiện tại.
+// Bản nháp và văn bản tài liệu có bản sao IndexedDB cục bộ.
 const DRAFT_DB_NAME = "study-ai-drafts";
 const DRAFT_STORE_NAME = "drafts";
 
@@ -162,9 +162,13 @@ export async function loadStudyDraft(uid, page) {
 
 export async function saveStudyDraft(uid, page, draft) {
   const db = await openDraftDatabase();
+  const savedDraft = {
+    ...draft,
+    updatedAt: Number.isFinite(draft.updatedAt) ? draft.updatedAt : Date.now(),
+  };
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(DRAFT_STORE_NAME, "readwrite");
-    transaction.objectStore(DRAFT_STORE_NAME).put(draft, `${uid}:${page}`);
+    transaction.objectStore(DRAFT_STORE_NAME).put(savedDraft, `${uid}:${page}`);
     transaction.oncomplete = () => {
       db.close();
       resolve();

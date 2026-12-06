@@ -6,9 +6,11 @@ import {
   tutorChat,
 } from "../gemini";
 import {
+  loadCloudStudyDraft,
   recordStudyMinute,
   reviewFlashcard,
   saveChatExchange,
+  saveCloudStudyDraft,
   saveStudyItem,
   saveStudyItems,
   subscribeChatHistory,
@@ -76,36 +78,97 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const [uploading, setUploading] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const draftRef = useRef({ text, documents, title });
+  const skipInitialDraftSaveRef = useRef(false);
+  const cloudSaveTimerRef = useRef(null);
+  const draftKeyRef = useRef(`${user.uid}:${page}`);
 
   useEffect(() => {
     draftRef.current = { text, documents, title };
   }, [text, documents, title]);
 
   useEffect(() => {
-    // Khôi phục bản nháp cục bộ trước khi cho phép người dùng gửi nội dung.
+    // Chọn bản nháp mới hơn giữa thiết bị hiện tại và bản đồng bộ theo tài khoản.
     let active = true;
-    loadStudyDraft(user.uid, page)
-      .then((draft) => {
-        if (!active) return;
-        setText(draft?.text || "");
-        setDocuments(draft?.documents || []);
-        setTitle(draft?.title || "");
-      })
-      .catch((err) => setError(messageOf(err)))
-      .finally(() => {
-        if (active) setDraftLoaded(true);
-      });
+    const draftKey = `${user.uid}:${page}`;
+    if (draftKeyRef.current !== draftKey) {
+      draftKeyRef.current = draftKey;
+      setDraftLoaded(false);
+    }
+    skipInitialDraftSaveRef.current = true;
+    Promise.allSettled([
+      loadStudyDraft(user.uid, page),
+      loadCloudStudyDraft(user.uid, page),
+    ]).then(([localResult, cloudResult]) => {
+      if (!active) return;
+      const localDraft = localResult.status === "fulfilled" ? localResult.value : null;
+      const cloudDraft = cloudResult.status === "fulfilled" ? cloudResult.value : null;
+      const warnings = [];
+      if (localResult.status === "rejected") {
+        warnings.push(`Không đọc được bản nháp trên thiết bị: ${messageOf(localResult.reason)}`);
+      }
+      if (cloudResult.status === "rejected") {
+        warnings.push(`Không tải được bản nháp đám mây: ${messageOf(cloudResult.reason)}`);
+      }
+
+      const useCloudDraft =
+        cloudDraft &&
+        (!localDraft || (cloudDraft.updatedAt || 0) >= (localDraft.updatedAt || 0));
+      const draft = useCloudDraft ? cloudDraft : localDraft;
+      if (draft) {
+        const restored = {
+          text: draft.text || "",
+          documents: draft.documents || [],
+          title: draft.title || "",
+          updatedAt: draft.updatedAt || Date.now(),
+        };
+        draftRef.current = restored;
+        setText(restored.text);
+        setDocuments(restored.documents);
+        setTitle(restored.title);
+
+        if (useCloudDraft) {
+          saveStudyDraft(user.uid, page, restored).catch((err) => {
+            if (active) setError(`Đã tải bản nháp nhưng chưa lưu được trên thiết bị: ${messageOf(err)}`);
+          });
+        } else {
+          saveCloudStudyDraft(user.uid, page, restored).catch((err) => {
+            if (active) setError(`Bản nháp vẫn còn trên thiết bị nhưng chưa đồng bộ được: ${messageOf(err)}`);
+          });
+        }
+      }
+      if (warnings.length) setError(warnings.join(" "));
+      skipInitialDraftSaveRef.current = true;
+      setDraftLoaded(true);
+    }).catch((err) => {
+      if (active) {
+        setError(messageOf(err));
+        skipInitialDraftSaveRef.current = true;
+        setDraftLoaded(true);
+      }
+    });
     return () => {
       active = false;
     };
   }, [page, user.uid]);
 
   useEffect(() => {
-    // Tự lưu nội dung đang soạn vào IndexedDB trên thiết bị hiện tại.
+    // Lưu cục bộ ngay; đồng bộ Firestore sau khi ngừng gõ để tránh ghi theo từng phím.
     if (!draftLoaded) return;
-    saveStudyDraft(user.uid, page, { text, documents, title }).catch((err) => {
+    if (skipInitialDraftSaveRef.current) {
+      skipInitialDraftSaveRef.current = false;
+      return;
+    }
+    const draft = { text, documents, title, updatedAt: Date.now() };
+    draftRef.current = draft;
+    saveStudyDraft(user.uid, page, draft).catch((err) => {
       setError(messageOf(err));
     });
+    if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      saveCloudStudyDraft(user.uid, page, draft).catch((err) => {
+        setError(`Bản nháp vẫn còn trên thiết bị nhưng chưa đồng bộ được: ${messageOf(err)}`);
+      });
+    }, 900);
   }, [draftLoaded, documents, page, text, title, user.uid]);
 
   useEffect(() => {
@@ -542,7 +605,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
       <main className="sw-main">
         <p className="sw-eyebrow">{icon} HỌC CÙNG AI</p>
         <h1>{heading}</h1>
-        <p className="sw-intro">Tài liệu và bản nháp được giữ trên thiết bị này; lịch sử học tập được lưu theo tài khoản.</p>
+        <p className="sw-intro">Văn bản trích xuất và bản nháp được đồng bộ theo tài khoản; tệp gốc không được tải lên.</p>
         {error && <p className="sw-error" role="alert">{error}</p>}
 
         {page === "chat" ? (

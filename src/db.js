@@ -1,11 +1,14 @@
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -231,4 +234,70 @@ export async function recordStudyMinute(uid) {
     { minutes: increment(1), updatedAt: serverTimestamp() },
     { merge: true },
   );
+}
+
+const STUDY_DRAFT_CHUNK_CHARS = 100_000;
+const STUDY_DRAFT_MAX_BYTES = 8 * 1024 * 1024;
+
+export async function loadCloudStudyDraft(uid, page) {
+  const draftRef = doc(db, "users", uid, "studyDrafts", page);
+  const draftSnapshot = await getDoc(draftRef);
+  if (!draftSnapshot.exists()) return null;
+
+  const { chunkCount, updatedAt, revision } = draftSnapshot.data();
+  if (!Number.isInteger(chunkCount) || chunkCount < 1 || typeof revision !== "string") {
+    throw new Error("Bản nháp trên đám mây không hợp lệ.");
+  }
+  const chunkSnapshot = await getDocs(collection(draftRef, "chunks"));
+  const chunks = chunkSnapshot.docs
+    .map((item) => item.data())
+    .sort((left, right) => left.index - right.index);
+  if (
+    chunks.length !== chunkCount ||
+    chunks.some(
+      (chunk, index) =>
+        chunk.index !== index ||
+        chunk.revision !== revision ||
+        typeof chunk.content !== "string",
+    )
+  ) {
+    throw new Error("Bản nháp trên đám mây đang thiếu dữ liệu. Vui lòng tải lại trang.");
+  }
+
+  try {
+    const draft = JSON.parse(chunks.map((chunk) => chunk.content).join(""));
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
+      throw new Error("Bản nháp không đúng định dạng.");
+    }
+    return { ...draft, updatedAt: Number.isFinite(updatedAt) ? updatedAt : draft.updatedAt || 0 };
+  } catch {
+    throw new Error("Không đọc được bản nháp đã đồng bộ trên đám mây.");
+  }
+}
+
+export async function saveCloudStudyDraft(uid, page, draft) {
+  const updatedAt = Number.isFinite(draft.updatedAt) ? draft.updatedAt : Date.now();
+  const revision = `${updatedAt}-${Math.random().toString(36).slice(2)}`;
+  const content = JSON.stringify({ ...draft, updatedAt });
+  if (new TextEncoder().encode(content).length > STUDY_DRAFT_MAX_BYTES) {
+    throw new Error("Bản nháp quá lớn để đồng bộ miễn phí. Hãy chia nhỏ nội dung rồi thử lại.");
+  }
+
+  const chunks = [];
+  for (let offset = 0; offset < content.length; offset += STUDY_DRAFT_CHUNK_CHARS) {
+    chunks.push(content.slice(offset, offset + STUDY_DRAFT_CHUNK_CHARS));
+  }
+  const draftRef = doc(db, "users", uid, "studyDrafts", page);
+
+  await runTransaction(db, async (transaction) => {
+    const current = await transaction.get(draftRef);
+    const previousCount = current.exists() ? current.data().chunkCount : 0;
+    chunks.forEach((chunk, index) => {
+      transaction.set(doc(draftRef, "chunks", String(index)), { index, content: chunk, revision });
+    });
+    for (let index = chunks.length; index < previousCount; index += 1) {
+      transaction.delete(doc(draftRef, "chunks", String(index)));
+    }
+    transaction.set(draftRef, { chunkCount: chunks.length, updatedAt, revision });
+  });
 }
