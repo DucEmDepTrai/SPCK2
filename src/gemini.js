@@ -464,6 +464,9 @@ export async function tutorChat(message, history = [], source = [], onChunk) {
 export async function summarizeDocument(source) {
   // Tạo ghi chú theo lô khi cần, sau đó yêu cầu model tổng hợp thành một bản tóm tắt.
   const sources = normalizeSources(source);
+  const needsFullVerification =
+    sourceTextLength(sources) > SUMMARY_BATCH_CHARS ||
+    sources.some((item) => item.inlineData);
   const evidence = await prepareStudyEvidence(
     sources,
     `Tóm lược đầy đủ các kiến thức, định nghĩa, dữ kiện, công thức và kết luận quan trọng trong nhóm tài liệu này. ` +
@@ -474,7 +477,8 @@ export async function summarizeDocument(source) {
     `Tổng hợp toàn bộ nội dung và ghi chú nguồn thành một bản tóm tắt tiếng Việt mạch lạc, đầy đủ. ` +
       `Gộp ý trùng lặp nhưng giữ các kiến thức quan trọng, điều kiện, số liệu và khác biệt giữa tài liệu. ` +
       `Dùng tiêu đề, ý chính dạng gạch đầu dòng và mục cần ghi nhớ. Giữ nguyên nhãn trích dẫn nguồn; ` +
-      `không tự thêm hoặc suy diễn thông tin.`,
+      `không tự thêm hoặc suy diễn thông tin. Trước khi trả lời, tự đối chiếu từng ý với nguồn, sửa hoặc bỏ ` +
+      `chi tiết không được hỗ trợ và đảm bảo trích dẫn mọi tài liệu.`,
     evidence,
     {
       modelName: summaryModel,
@@ -482,6 +486,11 @@ export async function summarizeDocument(source) {
       generationConfig: { maxOutputTokens: 8192, temperature: 0.2 },
     },
   );
+  if (!needsFullVerification) {
+    assertGroundedOutput(summary, evidence, true);
+    return summary;
+  }
+
   const verifiedSummary = await generateText(
     `Rà soát bản tóm tắt sau, đối chiếu từng thông tin với tài liệu nguồn. ` +
       `Sửa hoặc bỏ mọi chi tiết không được nguồn hỗ trợ; giữ đúng số liệu, điều kiện, quan hệ nhân quả ` +
@@ -533,8 +542,12 @@ function assertValidFlashcards(cards, references, count) {
 
 export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
   // Sinh flashcard dạng JSON, kiểm tra nguồn và loại các thẻ lặp theo khái niệm/câu hỏi.
+  const sources = normalizeSources(source);
+  const needsFullVerification =
+    sourceTextLength(sources) > SUMMARY_BATCH_CHARS ||
+    sources.some((item) => item.inlineData);
   const evidence = await prepareStudyEvidence(
-    source,
+    sources,
     `Trích xuất định nghĩa, kiến thức trọng tâm, dữ kiện, công thức, quy trình và ví dụ cần nhớ. ` +
       `Giữ nguyên nhãn nguồn và chỉ ghi điều được tài liệu hỗ trợ.`,
     summaryModel,
@@ -549,7 +562,8 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
         `không tạo nhiều thẻ chỉ hỏi định nghĩa/chức năng của cùng một khái niệm. ` +
         `Trường concept là tên ngắn, thống nhất của khái niệm được kiểm tra; không dùng cùng concept cho hai thẻ. ` +
         `Ưu tiên kiến thức trọng tâm, quan hệ giữa các ý, quy trình, dữ kiện và ví dụ; sắp xếp từ nền tảng đến ứng dụng. ` +
-        `Giữ câu hỏi và đáp án ngắn gọn, không bịa dữ kiện. Nếu nguồn không đủ cho ${count} thẻ khác nhau, hãy trả ít hơn thay vì lặp. ` +
+        `Giữ câu hỏi và đáp án ngắn gọn, không bịa dữ kiện. Trước khi trả JSON, tự đối chiếu từng thẻ với nguồn ` +
+        `và bỏ thẻ không được hỗ trợ. Nếu nguồn không đủ cho ${count} thẻ khác nhau, hãy trả ít hơn thay vì lặp. ` +
         `Trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
         `Chỉ trả về JSON array theo mẫu [{"front":"câu hỏi","back":"câu trả lời","concept":"khái niệm","source":"[tên tài liệu, đoạn 1]"}].`,
       evidence,
@@ -566,26 +580,29 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
   );
   assertValidFlashcards(result, references, count);
 
-  const verifiedResult = parseJson(
-    await generateText(
-      `Kiểm tra từng flashcard dưới đây với tài liệu nguồn. Chỉ giữ thẻ có câu hỏi, đáp án và khái niệm ` +
-        `được nguồn hỗ trợ rõ ràng; sửa lỗi sai nếu có, bỏ thẻ không thể xác minh hoặc trùng ý. ` +
-        `Không thêm kiến thức ngoài nguồn. Giữ trường source là nguyên văn nhãn nguồn hợp lệ. ` +
-        `Giữ tối đa ${count} thẻ và chỉ trả về JSON array đúng cấu trúc đã cho.\n\n` +
-        `FLASHCARD CẦN KIỂM TRA:\n${JSON.stringify(result)}`,
-      evidence,
-      {
-        modelName: summaryModel,
-        thinking: "medium",
-        generationConfig: {
-          responseMimeType: "application/json",
-          maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
-          temperature: 0.1,
+  let verifiedResult = result;
+  if (needsFullVerification) {
+    verifiedResult = parseJson(
+      await generateText(
+        `Kiểm tra từng flashcard dưới đây với tài liệu nguồn. Chỉ giữ thẻ có câu hỏi, đáp án và khái niệm ` +
+          `được nguồn hỗ trợ rõ ràng; sửa lỗi sai nếu có, bỏ thẻ không thể xác minh hoặc trùng ý. ` +
+          `Không thêm kiến thức ngoài nguồn. Giữ trường source là nguyên văn nhãn nguồn hợp lệ. ` +
+          `Giữ tối đa ${count} thẻ và chỉ trả về JSON array đúng cấu trúc đã cho.\n\n` +
+          `FLASHCARD CẦN KIỂM TRA:\n${JSON.stringify(result)}`,
+        evidence,
+        {
+          modelName: summaryModel,
+          thinking: "medium",
+          generationConfig: {
+            responseMimeType: "application/json",
+            maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
+            temperature: 0.1,
+          },
         },
-      },
-    ),
-  );
-  assertValidFlashcards(verifiedResult, references, count);
+      ),
+    );
+    assertValidFlashcards(verifiedResult, references, count);
+  }
   const seenConcepts = new Set();
   const seenQuestions = new Set();
   const uniqueCards = verifiedResult.filter((card) => {
