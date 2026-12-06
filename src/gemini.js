@@ -12,7 +12,7 @@ const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
 const summaryModel = import.meta.env.VITE_GEMINI_SUMMARY_MODEL || "gemini-3.6-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
-const TASK_TIMEOUT_MS = 120000; // tóm tắt / flashcard / quiz: sinh nội dung dài hơn
+const TASK_TIMEOUT_MS = 240000; // tác vụ học tập có bước suy luận và đối chiếu nguồn
 const MAX_503_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [500, 1500, 3000];
 
@@ -22,8 +22,8 @@ const DEFAULT_QUIZ_COUNT = 8;
 // Tóm tắt tài liệu dài theo lô rồi gộp ghi chú để tránh gửi toàn bộ văn bản một lần.
 const SUMMARY_BATCH_CHARS = 72000;
 const SUMMARY_MAP_CONCURRENCY = 1;
+const SUMMARY_MAP_OUTPUT_TOKENS = 3000;
 
-// Hydrogen không hỗ trợ "minimal", nên ánh xạ yêu cầu đó sang mức "low".
 function thinkingConfigFor(modelName, level = "low") {
   const name = modelName.toLowerCase();
   if (name.includes("gemini-4")) {
@@ -31,7 +31,7 @@ function thinkingConfigFor(modelName, level = "low") {
   }
   const supportsMinimal = /gemini-(?:3(?:\.[0-9]+)?-flash(?:-lite)?|3-flash)/.test(name);
   if (name.includes("gemini-3")) {
-    return { thinkingLevel: level === "minimal" && supportsMinimal ? "minimal" : "low" };
+    return { thinkingLevel: level === "minimal" && !supportsMinimal ? "low" : level };
   }
   if (name.includes("gemini-2.5")) {
     // 2.5 Pro không tắt hẳn được thinking, dùng ngân sách nhỏ nhất
@@ -92,13 +92,18 @@ function assertMappedSourcesAreCited(content, batch) {
   }
 }
 
-async function mapSourceBatches(sources, instruction, outputTokens = 1000, modelName = model) {
-  // Tóm tắt từng lô nguồn song song có giới hạn và yêu cầu mỗi lô giữ lại trích dẫn.
+async function mapSourceBatches(
+  sources,
+  instruction,
+  outputTokens = SUMMARY_MAP_OUTPUT_TOKENS,
+  modelName = model,
+) {
+  // Tóm tắt lần lượt từng lô nguồn và yêu cầu mỗi lô giữ lại trích dẫn.
   const batches = splitSourcesIntoBatches(sources, SUMMARY_BATCH_CHARS);
   return mapWithConcurrency(batches, SUMMARY_MAP_CONCURRENCY, async (batch, index) => {
     const content = await generateText(instruction, batch, {
       modelName,
-      thinking: "minimal",
+      thinking: "high",
       generationConfig: { maxOutputTokens: outputTokens, temperature: 0.2 },
     });
     assertMappedSourcesAreCited(content, batch);
@@ -204,7 +209,11 @@ async function readStream(response, onChunk, touch, modelName) {
       throw new Error(result.error.message || "Gemini không thể tạo câu trả lời.");
     }
 
-    const text = (result.candidates?.[0]?.content?.parts || [])
+    const candidate = result.candidates?.[0];
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      throw new Error("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.");
+    }
+    const text = (candidate?.content?.parts || [])
       .filter((part) => !part.thought) // bỏ phần "suy nghĩ" của model nếu có
       .map((part) => part.text || "")
       .join("");
@@ -351,7 +360,11 @@ async function generateText(
     }
 
     const result = await response.json();
-    const responseText = (result.candidates?.[0]?.content?.parts || [])
+    const candidate = result.candidates?.[0];
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      throw new Error("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.");
+    }
+    const responseText = (candidate?.content?.parts || [])
       .filter((part) => !part.thought)
       .map((part) => part.text || "")
       .join("")
@@ -436,19 +449,32 @@ export async function summarizeDocument(source) {
     summaryModel,
   );
   const summary = await generateText(
-    `Tổng hợp toàn bộ nội dung và ghi chú nguồn thành một bản tóm tắt tiếng Việt mạch lạc. ` +
+    `Tổng hợp toàn bộ nội dung và ghi chú nguồn thành một bản tóm tắt tiếng Việt mạch lạc, đầy đủ. ` +
       `Gộp ý trùng lặp nhưng giữ các kiến thức quan trọng, điều kiện, số liệu và khác biệt giữa tài liệu. ` +
       `Dùng tiêu đề, ý chính dạng gạch đầu dòng và mục cần ghi nhớ. Giữ nguyên nhãn trích dẫn nguồn; ` +
       `không tự thêm hoặc suy diễn thông tin.`,
     evidence,
     {
       modelName: summaryModel,
-      thinking: "minimal",
-      generationConfig: { maxOutputTokens: 2400, temperature: 0.2 },
+      thinking: "high",
+      generationConfig: { maxOutputTokens: 8192, temperature: 0.2 },
     },
   );
-  assertGroundedOutput(summary, evidence, true);
-  return summary;
+  const verifiedSummary = await generateText(
+    `Rà soát bản tóm tắt sau, đối chiếu từng thông tin với tài liệu nguồn. ` +
+      `Sửa hoặc bỏ mọi chi tiết không được nguồn hỗ trợ; giữ đúng số liệu, điều kiện, quan hệ nhân quả ` +
+      `và khác biệt giữa các tài liệu. Không thêm kiến thức ngoài nguồn. Giữ các trích dẫn chính xác và ` +
+      `đảm bảo mọi tài liệu đều được trích dẫn. Chỉ trả về bản tóm tắt đã kiểm chứng.\n\n` +
+      `BẢN TÓM TẮT CẦN RÀ SOÁT:\n${summary}`,
+    evidence,
+    {
+      modelName: summaryModel,
+      thinking: "high",
+      generationConfig: { maxOutputTokens: 8192, temperature: 0.1 },
+    },
+  );
+  assertGroundedOutput(verifiedSummary, evidence, true);
+  return verifiedSummary;
 }
 
 // ---------- Trang Flashcard ----------
@@ -460,6 +486,27 @@ function normalizeCardKey(value) {
     .replace(/đ/g, "d")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+function assertValidFlashcards(cards, references, count) {
+  if (
+    !Array.isArray(cards) ||
+    !cards.length ||
+    cards.length > count ||
+    cards.some(
+      (item) =>
+        !item ||
+        typeof item.front !== "string" ||
+        !item.front.trim() ||
+        typeof item.back !== "string" ||
+        !item.back.trim() ||
+        typeof item.concept !== "string" ||
+        !item.concept.trim() ||
+        (references.size > 0 && !references.has(item.source)),
+    )
+  ) {
+    throw new Error("AI tạo flashcard thiếu nội dung hoặc trích dẫn nguồn không hợp lệ. Vui lòng thử lại.");
+  }
 }
 
 export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
@@ -486,27 +533,40 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
       evidence,
         {
           modelName: summaryModel,
-          thinking: "minimal",
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2000, temperature: 0.4 },
+          thinking: "high",
+          generationConfig: {
+            responseMimeType: "application/json",
+            maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
+            temperature: 0.2,
+          },
         },
     ),
   );
-  if (
-    !Array.isArray(result) ||
-    !result.length ||
-    result.some(
-      (item) =>
-        !item.front ||
-        !item.back ||
-        !item.concept ||
-        (references.size > 0 && !references.has(item.source)),
-    )
-  ) {
-    throw new Error("AI chưa tạo được bộ flashcard hợp lệ. Vui lòng thử lại.");
-  }
+  assertValidFlashcards(result, references, count);
+
+  const verifiedResult = parseJson(
+    await generateText(
+      `Kiểm tra từng flashcard dưới đây với tài liệu nguồn. Chỉ giữ thẻ có câu hỏi, đáp án và khái niệm ` +
+        `được nguồn hỗ trợ rõ ràng; sửa lỗi sai nếu có, bỏ thẻ không thể xác minh hoặc trùng ý. ` +
+        `Không thêm kiến thức ngoài nguồn. Giữ trường source là nguyên văn nhãn nguồn hợp lệ. ` +
+        `Giữ tối đa ${count} thẻ và chỉ trả về JSON array đúng cấu trúc đã cho.\n\n` +
+        `FLASHCARD CẦN KIỂM TRA:\n${JSON.stringify(result)}`,
+      evidence,
+      {
+        modelName: summaryModel,
+        thinking: "high",
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
+          temperature: 0.1,
+        },
+      },
+    ),
+  );
+  assertValidFlashcards(verifiedResult, references, count);
   const seenConcepts = new Set();
   const seenQuestions = new Set();
-  const uniqueCards = result.filter((card) => {
+  const uniqueCards = verifiedResult.filter((card) => {
     const concept = normalizeCardKey(card.concept);
     const question = normalizeCardKey(card.front);
     if (!concept || !question || seenConcepts.has(concept) || seenQuestions.has(question)) return false;

@@ -58,12 +58,12 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ## 3. AI, tài liệu và tìm kiếm ngữ cảnh
 
-- `generateText` trong [`gemini.js`](src/gemini.js#L223) là lớp gọi Gemini chung: ghép prompt/tài liệu, áp timeout, thử lại lỗi 503 và đọc phản hồi thường hoặc streaming.
-- `readStream` trong [`gemini.js`](src/gemini.js#L154) đọc từng phần phản hồi để chat hiển thị dần.
-- `tutorChat` trong [`gemini.js`](src/gemini.js#L339) chọn ngữ cảnh liên quan, gửi lịch sử chat gần nhất và kiểm tra trích dẫn nguồn.
-- `summarizeDocument` trong [`gemini.js`](src/gemini.js#L366) chuẩn bị nguồn, tổng hợp thành ghi chú và kiểm tra trích dẫn.
-- `createFlashcards` và `createQuiz` trong [`gemini.js`](src/gemini.js#L397) và [`gemini.js`](src/gemini.js#L454) yêu cầu JSON từ AI rồi kiểm tra cấu trúc đầu ra.
-- `prepareStudyEvidence` trong [`gemini.js`](src/gemini.js#L107) chọn cách đưa tài liệu vào model: gửi trực tiếp, chọn đoạn bao phủ hoặc tóm tắt theo lô.
+- `generateText` trong [`gemini.js`](src/gemini.js#L261) là lớp gọi Gemini chung: ghép prompt/tài liệu, áp timeout, thử lại lỗi 503 và đọc phản hồi thường hoặc streaming.
+- `readStream` trong [`gemini.js`](src/gemini.js#L177) đọc từng phần phản hồi để chat hiển thị dần.
+- `tutorChat` trong [`gemini.js`](src/gemini.js#L415) chọn ngữ cảnh liên quan, gửi lịch sử chat gần nhất và kiểm tra trích dẫn nguồn.
+- `summarizeDocument` trong [`gemini.js`](src/gemini.js#L442) chuẩn bị nguồn, tổng hợp thành ghi chú và kiểm tra trích dẫn.
+- `createFlashcards` và `createQuiz` trong [`gemini.js`](src/gemini.js#L512) và [`gemini.js`](src/gemini.js#L584) yêu cầu JSON từ AI rồi kiểm tra cấu trúc đầu ra. Flashcard được đối chiếu thêm với nguồn trước khi lưu.
+- `prepareStudyEvidence` trong [`gemini.js`](src/gemini.js#L114) chọn cách đưa tài liệu vào model: gửi trực tiếp, chọn đoạn bao phủ hoặc tóm tắt theo lô.
 - `retrieveRelevantEvidence` trong [`knowledge.js`](src/knowledge.js#L110) chọn các đoạn sát câu hỏi cho chat; `retrieveCoverageEvidence` trong [`knowledge.js`](src/knowledge.js#L135) ưu tiên bao phủ nhiều tài liệu.
 - `splitSourcesIntoBatches` trong [`knowledge.js`](src/knowledge.js#L165) chia nguồn theo giới hạn để xử lý tài liệu lớn; `mapWithConcurrency` trong [`knowledge.js`](src/knowledge.js#L195) chạy số tác vụ song song có giới hạn.
 - [`extractStudyDocument`](src/documents.js#L81) đọc PDF, DOCX, PPTX hoặc TXT và trả văn bản theo cùng một cấu trúc.
@@ -73,8 +73,9 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 - Chat mặc định dùng `gemini-4-hydrogen`; tóm tắt, flashcard và quiz dùng `gemini-3.6-flash`. Có thể cấu hình riêng bằng `VITE_GEMINI_MODEL` và `VITE_GEMINI_SUMMARY_MODEL` trong `.env` hoặc Vercel.
 - Với tài liệu dài, các lô trích xuất và bước tạo kết quả cuối đều dùng Flash cho cả tóm tắt, flashcard và quiz.
-- `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L26) đổi mức `minimal` sang `low` cho Gemini 4 vì Hydrogen chỉ nhận `low`, `medium`, `high`, `xhigh`.
-- `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L23) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn.
+- `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L27) ánh xạ mức suy luận theo model; tác vụ tổng hợp và flashcard yêu cầu mức `high`.
+- Tóm tắt và flashcard dùng mức suy luận cao; tóm tắt được rà soát thêm với nguồn và flashcard được kiểm chứng từng thẻ trước khi lưu. Phản hồi bị cắt do giới hạn token được báo lỗi thay vì hiển thị như kết quả hoàn chỉnh.
+- `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L24) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn. Mỗi lô có ngân sách đầu ra lớn hơn để giữ lại nhiều chi tiết tài liệu hơn.
 - Nếu Hydrogen gặp quota (429) hoặc quá tải (503, sau các lần thử lại), ứng dụng sẽ chuyển sang Flash; nếu Flash gặp lỗi tương tự, ứng dụng sẽ thử Hydrogen. Hai model đều có quota riêng nên chuyển dự phòng không bảo đảm thành công nếu model còn lại cũng hết quota hoặc không khả dụng. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
 - Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` và `VITE_GEMINI_SUMMARY_MODEL=gemini-3.6-flash` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
