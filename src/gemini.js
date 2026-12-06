@@ -42,7 +42,7 @@ function thinkingConfigFor(modelName, level = "low") {
   if (name.includes("gemini-4")) {
     return { thinkingLevel: level === "minimal" ? "low" : level };
   }
-  const supportsMinimal = /gemini-(?:3(?:\.[0-9]+)?-flash(?:-lite)?|3-flash)/.test(name);
+  const supportsMinimal = /gemini-(?:3\.6-flash|3\.5-flash-lite|3\.1-flash-lite|3-flash-preview)/.test(name);
   if (name.includes("gemini-3")) {
     return { thinkingLevel: level === "minimal" && !supportsMinimal ? "low" : level };
   }
@@ -227,7 +227,10 @@ async function readStream(response, onChunk, touch, modelName) {
 
     const candidate = result.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") {
-      throw createApiError("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.", 422);
+      throw createApiError(
+        "AI chạm giới hạn độ dài phản hồi. Hãy giảm số câu/thẻ hoặc chia nhỏ tài liệu rồi thử lại.",
+        422,
+      );
     }
     const text = (candidate?.content?.parts || [])
       .filter((part) => !part.thought) // bỏ phần "suy nghĩ" của model nếu có
@@ -381,7 +384,10 @@ async function generateText(
     const result = await response.json();
     const candidate = result.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") {
-      throw createApiError("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.", 422);
+      throw createApiError(
+        "AI chạm giới hạn độ dài phản hồi. Hãy giảm số câu/thẻ hoặc chia nhỏ tài liệu rồi thử lại.",
+        422,
+      );
     }
     const responseText = (candidate?.content?.parts || [])
       .filter((part) => !part.thought)
@@ -451,7 +457,7 @@ export async function tutorChat(message, history = [], source = [], onChunk) {
     evidence,
     {
       onChunk,
-      thinking: "minimal", // nếu API báo lỗi 400 về thinkingLevel, đổi thành "low"
+      thinking: "minimal",
       generationConfig: { maxOutputTokens: 512, temperature: 0.3 },
       timeoutMs: CHAT_TIMEOUT_MS,
     },
@@ -572,7 +578,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
           thinking: "high",
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
+            maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
             temperature: 0.2,
           },
         },
@@ -595,7 +601,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
           thinking: "medium",
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: Math.min(8000, Math.max(2000, count * 300)),
+            maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
             temperature: 0.1,
           },
         },
@@ -634,14 +640,19 @@ export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
   const result = parseJson(
     await generateText(
       `Tạo ${count} câu trắc nghiệm bằng tiếng Việt từ nội dung sau. ` +
-        `Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. Mọi đáp án phải kiểm chứng được từ nguồn; ` +
+        `Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. Giải thích đáp án ngắn gọn trong một câu. ` +
+        `Mọi đáp án phải kiểm chứng được từ nguồn; ` +
         `trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
         `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]"}].`,
       evidence,
         {
           modelName: summaryModel,
-          thinking: "minimal",
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 3500, temperature: 0.4 },
+          thinking: "low",
+          generationConfig: {
+            responseMimeType: "application/json",
+            maxOutputTokens: Math.min(12000, Math.max(3000, count * 500)),
+            temperature: 0.2,
+          },
         },
     ),
   );
