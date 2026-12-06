@@ -77,6 +77,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - Lượt tạo tóm tắt/flashcard dùng mức suy luận cao. Với nguồn trên 72.000 ký tự hoặc có ảnh, ứng dụng chạy thêm lượt rà soát mức trung bình; nguồn nhỏ tự kiểm tra trong lượt tạo và vẫn kiểm tra trích dẫn/cấu trúc. Phản hồi bị cắt do giới hạn token không được hiển thị như kết quả hoàn chỉnh.
 - `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L24) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn. Mỗi lô có ngân sách đầu ra lớn hơn để giữ lại nhiều chi tiết tài liệu hơn.
 - Nếu chat Hydrogen gặp quota (429), model không tồn tại (404), quá tải (503), hết thời gian hoặc phản hồi rỗng/bị cắt, ứng dụng lần lượt thử Flash 3.8 rồi Flash 3.6. Tóm tắt, flashcard và quiz thử 3.6 nếu Flash 3.8 gặp các lỗi này. Lỗi API key (403) hoặc khi model dự phòng cũng thất bại vẫn được báo rõ; không thể bảo đảm có kết quả nếu API không khả dụng. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
+- Mỗi lượt gọi của tóm tắt/flashcard/quiz chờ tối đa 90 giây trước khi fallback. Tài liệu dài có thể cần nhiều lượt tuần tự nên tổng thời gian vẫn có thể vượt 90 giây.
 - Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập

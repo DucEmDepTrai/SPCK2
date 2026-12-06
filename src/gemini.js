@@ -13,7 +13,7 @@ const summaryModel = "gemini-3.8-flash";
 const studyFallbackModel = "gemini-3.6-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
-const TASK_TIMEOUT_MS = 240000; // tác vụ học tập có bước suy luận và đối chiếu nguồn
+const TASK_TIMEOUT_MS = 90000; // mỗi lượt xử lý tài liệu chờ tối đa 90 giây trước khi fallback
 const MAX_503_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [500, 1500, 3000];
 
