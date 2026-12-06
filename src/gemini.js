@@ -9,7 +9,7 @@ import {
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
 const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
-const summaryModel = import.meta.env.VITE_GEMINI_SUMMARY_MODEL || "gemini-3.6-flash";
+const summaryModel = "gemini-3.8-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 240000; // tác vụ học tập có bước suy luận và đối chiếu nguồn
@@ -267,7 +267,7 @@ async function generateText(
     thinking = "low",
     timeoutMs = TASK_TIMEOUT_MS,
     modelName = model,
-    fallbackModel = modelName === model ? summaryModel : model,
+    fallbackModel = modelName === model ? summaryModel : null,
   } = {},
 ) {
   // Tạo yêu cầu Gemini: ghép chỉ dẫn, văn bản nguồn và cấu hình model rồi gọi API.

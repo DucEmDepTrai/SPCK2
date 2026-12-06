@@ -71,13 +71,13 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ### Chạy AI miễn phí và xử lý quota
 
-- Chat mặc định dùng `gemini-4-hydrogen`; tóm tắt, flashcard và quiz dùng `gemini-3.6-flash`. Có thể cấu hình riêng bằng `VITE_GEMINI_MODEL` và `VITE_GEMINI_SUMMARY_MODEL` trong `.env` hoặc Vercel.
+- Chat mặc định dùng `gemini-4-hydrogen`, có thể đổi bằng `VITE_GEMINI_MODEL`. Tóm tắt, flashcard và quiz luôn dùng `gemini-3.8-flash`; không phụ thuộc `VITE_GEMINI_SUMMARY_MODEL`.
 - Với tài liệu dài, các lô trích xuất và bước tạo kết quả cuối đều dùng Flash cho cả tóm tắt, flashcard và quiz.
 - `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L27) ánh xạ mức suy luận theo model; tác vụ tổng hợp và flashcard yêu cầu mức `high`.
 - Tóm tắt và flashcard dùng mức suy luận cao; tóm tắt được rà soát thêm với nguồn và flashcard được kiểm chứng từng thẻ trước khi lưu. Phản hồi bị cắt do giới hạn token được báo lỗi thay vì hiển thị như kết quả hoàn chỉnh.
 - `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L24) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn. Mỗi lô có ngân sách đầu ra lớn hơn để giữ lại nhiều chi tiết tài liệu hơn.
-- Nếu Hydrogen gặp quota (429) hoặc quá tải (503, sau các lần thử lại), ứng dụng sẽ chuyển sang Flash; nếu Flash gặp lỗi tương tự, ứng dụng sẽ thử Hydrogen. Hai model đều có quota riêng nên chuyển dự phòng không bảo đảm thành công nếu model còn lại cũng hết quota hoặc không khả dụng. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
-- Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` và `VITE_GEMINI_SUMMARY_MODEL=gemini-3.6-flash` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
+- Nếu chat Hydrogen gặp quota (429) hoặc quá tải (503, sau các lần thử lại), ứng dụng sẽ chuyển dự phòng sang Flash. Tóm tắt, flashcard và quiz chỉ dùng Flash; khi model này hết quota hoặc không khả dụng, ứng dụng sẽ báo lỗi thay vì đổi sang Hydrogen. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
+- Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập
 
