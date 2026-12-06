@@ -71,18 +71,19 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ### Chạy AI miễn phí và xử lý quota
 
-- Chat mặc định dùng `gemini-4-hydrogen`, có thể đổi bằng `VITE_GEMINI_MODEL`. Tóm tắt, flashcard và quiz luôn dùng `gemini-3.8-flash`; không phụ thuộc `VITE_GEMINI_SUMMARY_MODEL`.
+- Chat mặc định dùng `gemini-4-hydrogen`, có thể đổi bằng `VITE_GEMINI_MODEL`. Tóm tắt, flashcard và quiz ưu tiên `gemini-3.8-flash`, rồi thử `gemini-3.6-flash` nếu gặp quota/quá tải; không phụ thuộc `VITE_GEMINI_SUMMARY_MODEL`.
 - Với tài liệu dài, các lô trích xuất và bước tạo kết quả cuối đều dùng Flash cho cả tóm tắt, flashcard và quiz.
 - `thinkingConfigFor` trong [`gemini.js`](src/gemini.js#L27) ánh xạ mức suy luận theo model; tác vụ tổng hợp và flashcard yêu cầu mức `high`.
 - Tóm tắt và flashcard dùng mức suy luận cao; tóm tắt được rà soát thêm với nguồn và flashcard được kiểm chứng từng thẻ trước khi lưu. Phản hồi bị cắt do giới hạn token được báo lỗi thay vì hiển thị như kết quả hoàn chỉnh.
 - `SUMMARY_MAP_CONCURRENCY` trong [`gemini.js`](src/gemini.js#L24) đặt việc tóm tắt từng lô chạy lần lượt thay vì gửi nhiều yêu cầu cùng lúc; chậm hơn nhưng giảm các đợt gọi dồn. Mỗi lô có ngân sách đầu ra lớn hơn để giữ lại nhiều chi tiết tài liệu hơn.
-- Nếu chat Hydrogen gặp quota (429) hoặc quá tải (503, sau các lần thử lại), ứng dụng sẽ chuyển dự phòng sang Flash. Tóm tắt, flashcard và quiz chỉ dùng Flash; khi model này hết quota hoặc không khả dụng, ứng dụng sẽ báo lỗi thay vì đổi sang Hydrogen. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
+- Nếu chat Hydrogen gặp quota (429), model không tồn tại (404), quá tải (503), hết thời gian hoặc phản hồi rỗng/bị cắt, ứng dụng lần lượt thử Flash 3.8 rồi Flash 3.6. Tóm tắt, flashcard và quiz thử 3.6 nếu Flash 3.8 gặp các lỗi này. Lỗi API key (403) hoặc khi model dự phòng cũng thất bại vẫn được báo rõ; không thể bảo đảm có kết quả nếu API không khả dụng. Xem [rate limits của Gemini](https://aistudio.google.com/docs/rate-limits).
 - Đổi `.env` trên máy không tự đổi cấu hình Vercel. Đặt `VITE_GEMINI_MODEL=gemini-4-hydrogen` trong Environment Variables trên Vercel rồi redeploy. Không đưa API key trong `.env` lên GitHub.
 
 ## 4. Lưu trữ và quyền truy cập
 
 - `subscribeDashboard` trong [`db.js`](src/db.js#L43) đăng ký lắng nghe các bộ sưu tập Firestore rồi gửi dữ liệu tổng hợp cho Dashboard.
 - `saveStudyItem`/`saveStudyItems` trong [`db.js`](src/db.js#L126) và [`db.js`](src/db.js#L137) lưu kết quả học cùng hoạt động tương ứng.
+- Bản tóm tắt, flashcard và kết quả quiz được hiển thị ngay sau khi tạo; nếu Firestore không lưu được, ứng dụng vẫn giữ kết quả và báo lỗi lưu riêng.
 - `saveChatExchange` trong [`db.js`](src/db.js#L154) lưu câu hỏi, câu trả lời và hoạt động chat.
 - `subscribeFlashcards`, `subscribeRecentSummaries`, `subscribeChatHistory` trong [`db.js`](src/db.js#L167), [`db.js`](src/db.js#L175) và [`db.js`](src/db.js#L183) cung cấp dữ liệu realtime cho các trang.
 - `recordStudyMinute` trong [`db.js`](src/db.js#L196) tăng số phút học của ngày hiện tại.

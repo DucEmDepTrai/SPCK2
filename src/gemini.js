@@ -10,6 +10,7 @@ const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 // Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
 const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
 const summaryModel = "gemini-3.8-flash";
+const studyFallbackModel = "gemini-3.6-flash";
 
 const CHAT_TIMEOUT_MS = 60000; // chat: 60s không có dữ liệu mới thì báo lỗi
 const TASK_TIMEOUT_MS = 240000; // tác vụ học tập có bước suy luận và đối chiếu nguồn
@@ -23,6 +24,18 @@ const DEFAULT_QUIZ_COUNT = 8;
 const SUMMARY_BATCH_CHARS = 72000;
 const SUMMARY_MAP_CONCURRENCY = 1;
 const SUMMARY_MAP_OUTPUT_TOKENS = 3000;
+
+function fallbackModelFor(modelName, attemptedModels = []) {
+  const candidate =
+    modelName === summaryModel
+      ? studyFallbackModel
+      : modelName === model
+        ? summaryModel
+        : null;
+  return candidate && candidate !== modelName && !attemptedModels.includes(candidate)
+    ? candidate
+    : null;
+}
 
 function thinkingConfigFor(modelName, level = "low") {
   const name = modelName.toLowerCase();
@@ -160,7 +173,10 @@ function throwApiError(response, result, modelName = model) {
     );
   }
   if (response.status === 404) {
-    throw new Error(`Không tìm thấy model "${modelName}". Kiểm tra tên model trong file .env hoặc Vercel.`);
+    throw createApiError(
+      `Không tìm thấy model "${modelName}". Kiểm tra tên model trong file .env hoặc Vercel.`,
+      response.status,
+    );
   }
   if (response.status === 429) {
     throw createApiError(formatQuotaError(result, modelName), response.status);
@@ -211,7 +227,7 @@ async function readStream(response, onChunk, touch, modelName) {
 
     const candidate = result.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") {
-      throw new Error("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.");
+      throw createApiError("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.", 422);
     }
     const text = (candidate?.content?.parts || [])
       .filter((part) => !part.thought) // bỏ phần "suy nghĩ" của model nếu có
@@ -254,7 +270,9 @@ async function readStream(response, onChunk, touch, modelName) {
   }
 
   const trimmedText = responseText.trim();
-  if (!trimmedText) throw new Error("AI chưa tạo được câu trả lời. Vui lòng thử lại.");
+  if (!trimmedText) {
+    throw createApiError("AI chưa tạo được câu trả lời. Vui lòng thử lại.", 422);
+  }
   return trimmedText;
 }
 
@@ -267,7 +285,8 @@ async function generateText(
     thinking = "low",
     timeoutMs = TASK_TIMEOUT_MS,
     modelName = model,
-    fallbackModel = modelName === model ? summaryModel : null,
+    attemptedModels = [],
+    fallbackModel = fallbackModelFor(modelName, attemptedModels),
   } = {},
 ) {
   // Tạo yêu cầu Gemini: ghép chỉ dẫn, văn bản nguồn và cấu hình model rồi gọi API.
@@ -362,20 +381,22 @@ async function generateText(
     const result = await response.json();
     const candidate = result.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") {
-      throw new Error("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.");
+      throw createApiError("AI đã chạm giới hạn độ dài đầu ra. Hãy chia nhỏ tài liệu rồi thử lại.", 422);
     }
     const responseText = (candidate?.content?.parts || [])
       .filter((part) => !part.thought)
       .map((part) => part.text || "")
       .join("")
       .trim();
-    if (!responseText) throw new Error("AI chưa tạo được câu trả lời. Vui lòng thử lại.");
+    if (!responseText) {
+      throw createApiError("AI chưa tạo được câu trả lời. Vui lòng thử lại.", 422);
+    }
     return responseText;
   } catch (error) {
     if (
       fallbackModel &&
       fallbackModel !== modelName &&
-      [429, 503].includes(error?.status) &&
+      ([404, 422, 429, 503].includes(error?.status) || error?.name === "AbortError") &&
       !streamedContent
     ) {
       return generateText(prompt, source, {
@@ -384,7 +405,8 @@ async function generateText(
         thinking,
         timeoutMs,
         modelName: fallbackModel,
-        fallbackModel: null,
+        attemptedModels: [...attemptedModels, modelName],
+        fallbackModel: fallbackModelFor(fallbackModel, [...attemptedModels, modelName]),
       });
     }
     if (error?.name === "AbortError") {

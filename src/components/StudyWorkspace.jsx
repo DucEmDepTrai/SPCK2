@@ -349,30 +349,54 @@ export default function StudyWorkspace({ page, user, onBack }) {
       ];
       if (action === "summary") {
         const summary = await summarizeDocument(source);
-        await saveStudyItem(
-          user.uid,
-          "summaries",
-          { title: label, content: summary },
-          { icon: "📄", text: `Tóm tắt tài liệu "${label}"` },
-        );
         setResult({ type: "summary", content: summary });
+        try {
+          await saveStudyItem(
+            user.uid,
+            "summaries",
+            { title: label, content: summary },
+            { icon: "📄", text: `Tóm tắt tài liệu "${label}"` },
+          );
+        } catch (saveError) {
+          setError(`Đã tạo bản tóm tắt nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
+        }
       } else if (action === "flashcards") {
         const cards = await createFlashcards(source, count);
         const deckId = `deck-${Date.now()}`;
-        const ids = await saveStudyItems(
-          user.uid,
-          "flashcards",
-          cards.map((card, index) => ({
-            ...card,
-            sourceTitle: label,
-            deckId,
-            deckOrder: index,
-            reviewCount: 0,
-          })),
-          { icon: "🗂️", text: `Tạo ${cards.length} flashcard từ "${label}"` },
-        );
+        const localIds = cards.map((_, index) => `${deckId}-${index}`);
         setReviewedCards([]);
-        setResult({ type: "flashcards", cards: cards.map((card, index) => ({ ...card, id: ids[index] })), index: 0, flipped: false });
+        setResult({
+          type: "flashcards",
+          cards: cards.map((card, index) => ({ ...card, id: localIds[index], saved: false })),
+          index: 0,
+          flipped: false,
+        });
+        try {
+          const ids = await saveStudyItems(
+            user.uid,
+            "flashcards",
+            cards.map((card, index) => ({
+              ...card,
+              sourceTitle: label,
+              deckId,
+              deckOrder: index,
+              reviewCount: 0,
+            })),
+            { icon: "🗂️", text: `Tạo ${cards.length} flashcard từ "${label}"` },
+          );
+          setResult((current) => {
+            if (current?.type !== "flashcards") return current;
+            return {
+              ...current,
+              cards: current.cards.map((card) => {
+                const index = localIds.indexOf(card.id);
+                return index === -1 ? card : { ...card, id: ids[index], saved: true };
+              }),
+            };
+          });
+        } catch (saveError) {
+          setError(`Đã tạo flashcard nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
+        }
       } else {
         const questions = await createQuiz(source, count);
         setResult({
@@ -455,6 +479,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
       return;
     }
     const score = run.score;
+    setResult({ ...run, finished: true });
     setBusy(true);
     setError("");
     try {
@@ -464,9 +489,8 @@ export default function StudyWorkspace({ page, user, onBack }) {
         { title: run.title, score, total: run.questions.length },
         { icon: "📝", text: `Hoàn thành quiz "${run.title}" – ${score}/${run.questions.length}` },
       );
-      setResult({ ...run, finished: true });
     } catch (err) {
-      setError(messageOf(err));
+      setError(`Quiz đã hoàn thành nhưng chưa lưu được điểm: ${messageOf(err)}`);
     } finally {
       setBusy(false);
     }
@@ -631,7 +655,11 @@ export default function StudyWorkspace({ page, user, onBack }) {
               <button
                 type="button"
                 className="sw-secondary"
-                disabled={!result.flipped || reviewedCards.includes(result.cards[result.index].id)}
+                disabled={
+                  !result.flipped ||
+                  result.cards[result.index].saved === false ||
+                  reviewedCards.includes(result.cards[result.index].id)
+                }
                 onClick={async () => {
                   try {
                     const id = result.cards[result.index].id;
@@ -663,8 +691,10 @@ export default function StudyWorkspace({ page, user, onBack }) {
                 <span>🎉</span>
                 <h2>Điểm của bạn</h2>
                 <strong>{((result.score / result.questions.length) * 10).toFixed(1)} / 10</strong>
-                <p>Đúng {result.score}/{result.questions.length} câu. Kết quả đã được lưu.</p>
-                <button type="button" onClick={() => setResult(null)}>Làm đề mới</button>
+                <p>Đúng {result.score}/{result.questions.length} câu. Bài quiz đã hoàn thành.</p>
+                <button type="button" disabled={busy} onClick={() => setResult(null)}>
+                  {busy ? "Đang lưu điểm…" : "Làm đề mới"}
+                </button>
               </div>
             ) : (
               <>
