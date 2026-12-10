@@ -116,6 +116,7 @@ export default function Dashboard({
   onNavigate,
   onUpdateGoal,
   onToggleLearningStep,
+  onCreateStudyRoom,
 }) {
   // Tính dữ liệu trình bày từ props; dữ liệu gốc được tải và tổng hợp trong db.js.
   const go = (href) => (e) => {
@@ -139,6 +140,11 @@ export default function Dashboard({
   const [challengeLink, setChallengeLink] = useState("");
   const [incomingChallenge] = useState(getStudyChallenge);
   const [challengeSeconds, setChallengeSeconds] = useState(0);
+  const [focusMinutes, setFocusMinutes] = useState("25");
+  const [breakMinutes, setBreakMinutes] = useState("5");
+  const [roomCreating, setRoomCreating] = useState(false);
+  const [roomError, setRoomError] = useState("");
+  const [createdRoomId, setCreatedRoomId] = useState("");
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(goal.target));
   const [goalSaving, setGoalSaving] = useState(false);
@@ -157,37 +163,27 @@ export default function Dashboard({
     return () => window.clearInterval(timer);
   }, [challengeRunning]);
 
-  async function shareStudyChallenge() {
-    const challenge = {
-      topic: challengeTopic.trim() || "chủ đề bạn đang học",
-      minutes: 15,
-    };
-    const link = new URL(window.location.href);
-    link.searchParams.set("studyChallenge", JSON.stringify(challenge));
-    const url = link.toString();
-    setChallengeLink(url);
+  async function createLiveRoom() {
+    if (!onCreateStudyRoom) return;
+    setRoomCreating(true);
+    setRoomError("");
     setShareNotice("");
-
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: "Thử thách học cùng StudyAI",
-          text: `Cùng học ${challenge.minutes} phút về ${challenge.topic} nhé!`,
-          url,
-        });
-        setShareNotice("Đã mở bảng chia sẻ thử thách.");
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        setShareNotice("Đã sao chép liên kết. Gửi cho bạn bè để cùng bắt đầu.");
-      } else {
-        setShareNotice("Sao chép liên kết bên dưới và gửi cho bạn bè nhé.");
-      }
-    } catch (shareError) {
-      if (shareError.name === "AbortError") {
-        setShareNotice("Đã hủy chia sẻ. Bạn vẫn có thể sao chép liên kết bên dưới.");
-      } else {
-        setShareNotice("Không thể tự sao chép liên kết. Hãy sao chép liên kết bên dưới.");
-      }
+      const roomId = await onCreateStudyRoom({
+        topic: challengeTopic.trim() || "Chủ đề bạn đang học",
+        focusMinutes: Number(focusMinutes),
+        breakMinutes: Number(breakMinutes),
+      });
+      const link = new URL(window.location.href);
+      link.searchParams.delete("studyChallenge");
+      link.searchParams.set("studyRoom", roomId);
+      setCreatedRoomId(roomId);
+      setChallengeLink(link.toString());
+      setShareNotice("Đã tạo phòng. Sao chép liên kết và gửi cho bạn học.");
+    } catch (createError) {
+      setRoomError(createError.message || "Không tạo được phòng học.");
+    } finally {
+      setRoomCreating(false);
     }
   }
 
@@ -198,6 +194,15 @@ export default function Dashboard({
     } catch {
       setShareNotice("Trình duyệt không cho phép sao chép. Hãy chọn và sao chép liên kết bên dưới.");
     }
+  }
+
+  function openCreatedRoom() {
+    if (!createdRoomId || !onNavigate) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("studyChallenge");
+    url.searchParams.set("studyRoom", createdRoomId);
+    window.history.pushState({}, "", url);
+    onNavigate("/studyRoom");
   }
 
   async function saveGoal(event) {
@@ -500,8 +505,8 @@ export default function Dashboard({
                 </>
               ) : (
                 <>
-                  <h2>Rủ bạn cùng học 15 phút</h2>
-                  <p>Tạo thử thách theo chủ đề của bạn rồi gửi liên kết cho bạn bè.</p>
+                  <h2>Học trực tiếp cùng bạn bè</h2>
+                  <p>Tạo phòng riêng cho 2 người, bật camera khi sẵn sàng và dùng Pomodoro đồng bộ.</p>
                   <label className="db-challenge-label">
                     Chủ đề học
                     <input
@@ -511,13 +516,41 @@ export default function Dashboard({
                       placeholder="Ví dụ: Sinh học tế bào"
                     />
                   </label>
-                  <button type="button" className="db-feature-button" onClick={shareStudyChallenge}>
-                    Chia sẻ thử thách
+                  <div className="db-room-durations">
+                    <label>
+                      Học (phút)
+                      <input
+                        type="number"
+                        min="5"
+                        max="90"
+                        value={focusMinutes}
+                        onChange={(event) => setFocusMinutes(event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Nghỉ (phút)
+                      <input
+                        type="number"
+                        min="1"
+                        max="30"
+                        value={breakMinutes}
+                        onChange={(event) => setBreakMinutes(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="db-feature-button"
+                    onClick={createLiveRoom}
+                    disabled={roomCreating || !onCreateStudyRoom}
+                  >
+                    {roomCreating ? "Đang tạo phòng…" : "Tạo phòng học trực tiếp"}
                   </button>
+                  {roomError && <p className="db-share-notice" role="alert">{roomError}</p>}
                   {challengeLink && (
                     <div className="db-challenge-link">
                       <input
-                        aria-label="Liên kết thử thách học tập"
+                        aria-label="Liên kết phòng học trực tiếp"
                         readOnly
                         value={challengeLink}
                         onFocus={(event) => event.target.select()}
@@ -526,6 +559,11 @@ export default function Dashboard({
                     </div>
                   )}
                   {shareNotice && <p className="db-share-notice" role="status">{shareNotice}</p>}
+                  {createdRoomId && (
+                    <button type="button" className="db-feature-button" onClick={openCreatedRoom}>
+                      Vào phòng học
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -811,11 +849,16 @@ const CSS = `
   border-radius:9px; outline:none; color:#fff; background:rgba(8,12,30,.4); font:inherit; font-size:12px;
 }
 .db-challenge-label input:focus,.db-challenge-link input:focus { border-color:#818cf8; }
+.db-room-durations { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:-2px 0 12px; }
+.db-room-durations label { display:grid; gap:5px; color:#c7d2fe; font-size:11px; font-weight:600; }
+.db-room-durations input { width:100%; min-width:0; padding:9px 10px; border:1px solid rgba(255,255,255,.13); border-radius:9px; color:#fff; background:rgba(8,12,30,.4); font:inherit; }
+.db-room-durations input:focus { outline:2px solid rgba(129,140,248,.4); border-color:#818cf8; }
 .db-feature-button,.db-challenge-link button {
   padding:9px 12px; border:1px solid rgba(165,180,252,.35); border-radius:10px;
   color:#fff; background:rgba(129,140,248,.2); font:inherit; font-size:12px; font-weight:700; cursor:pointer;
 }
 .db-feature-button:hover,.db-challenge-link button:hover { background:rgba(129,140,248,.34); }
+.db-feature-button:disabled { cursor:wait; opacity:.6; }
 .db-challenge-link { display:flex; gap:7px; margin-top:10px; }
 .db-challenge-timer { color:#f9a8d4!important; font-size:24px!important; font-weight:800; font-variant-numeric:tabular-nums; }
 .db-share-notice { margin-bottom:0!important; color:#c7d2fe!important; }

@@ -1,4 +1,6 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   doc,
   getDoc,
@@ -475,5 +477,196 @@ export async function saveCloudStudyDraft(uid, page, draft) {
       transaction.delete(doc(draftRef, "chunks", String(index)));
     }
     transaction.set(draftRef, { chunkCount: chunks.length, updatedAt, revision });
+  });
+}
+
+const studyRoomRef = (roomId) => doc(db, "studyRooms", roomId);
+const studyRoomMediaRef = (roomId, uid) => doc(db, "studyRooms", roomId, "media", uid);
+
+export async function createStudyRoom(uid, { topic, focusMinutes, breakMinutes }) {
+  const cleanTopic = typeof topic === "string" ? topic.trim().slice(0, 80) : "";
+  if (
+    !uid ||
+    !cleanTopic ||
+    !Number.isInteger(focusMinutes) ||
+    focusMinutes < 5 ||
+    focusMinutes > 90 ||
+    !Number.isInteger(breakMinutes) ||
+    breakMinutes < 1 ||
+    breakMinutes > 30
+  ) {
+    throw new Error("Chủ đề hoặc thời lượng Pomodoro không hợp lệ.");
+  }
+
+  const roomRef = doc(collection(db, "studyRooms"));
+  const initialSeconds = focusMinutes * 60;
+  await setDoc(roomRef, {
+    ownerUid: uid,
+    members: [uid],
+    topic: cleanTopic,
+    focusMinutes,
+    breakMinutes,
+    status: "open",
+    timer: {
+      phase: "focus",
+      running: false,
+      remainingSeconds: initialSeconds,
+      endsAt: null,
+      completedFocusSessions: 0,
+    },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return roomRef.id;
+}
+
+export async function joinStudyRoom(uid, roomId) {
+  if (!uid || typeof roomId !== "string" || !roomId.trim()) {
+    throw new Error("Liên kết phòng học không hợp lệ.");
+  }
+
+  const ref = studyRoomRef(roomId);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error("Không tìm thấy phòng học này.");
+
+    const room = snapshot.data();
+    const members = Array.isArray(room.members) ? room.members : [];
+    if (room.status !== "open") throw new Error("Phòng học này đã kết thúc.");
+    if (members.includes(uid)) return room;
+    if (members.length >= 2 || members.length !== 1 || members[0] !== room.ownerUid) {
+      throw new Error("Phòng học đã đủ 2 người.");
+    }
+
+    const updatedMembers = [...members, uid];
+    transaction.update(ref, {
+      members: updatedMembers,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...room, members: updatedMembers };
+  });
+}
+
+export function subscribeStudyRoom(roomId, onData, onError) {
+  return onSnapshot(
+    studyRoomRef(roomId),
+    (snapshot) => onData(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null),
+    onError,
+  );
+}
+
+export function subscribeStudyRoomMedia(roomId, uid, onData, onError) {
+  return onSnapshot(
+    studyRoomMediaRef(roomId, uid),
+    (snapshot) => onData(snapshot.exists() ? snapshot.data() : null),
+    onError,
+  );
+}
+
+export async function setStudyRoomMediaReady(uid, roomId, ready = true) {
+  await setDoc(
+    studyRoomMediaRef(roomId, uid),
+    {
+      ready,
+      offer: null,
+      answer: null,
+      sessionId: null,
+      candidates: [],
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+}
+
+export async function updateStudyRoomMedia(uid, roomId, fields) {
+  const allowedFields = ["offer", "answer", "sessionId"];
+  if (Object.keys(fields).some((field) => !allowedFields.includes(field))) {
+    throw new Error("Dữ liệu kết nối video không hợp lệ.");
+  }
+  await setDoc(
+    studyRoomMediaRef(roomId, uid),
+    { ...fields, updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+export async function addStudyRoomIceCandidate(uid, roomId, sessionId, candidate) {
+  await setDoc(
+    studyRoomMediaRef(roomId, uid),
+    {
+      candidates: arrayUnion({ sessionId, candidate }),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+}
+
+export async function updateStudyRoomTimer(uid, roomId, timer, expectedEndAt) {
+  if (
+    !timer ||
+    !["focus", "break"].includes(timer.phase) ||
+    typeof timer.running !== "boolean" ||
+    !Number.isInteger(timer.remainingSeconds) ||
+    timer.remainingSeconds < 0 ||
+    !Number.isInteger(timer.completedFocusSessions) ||
+    timer.completedFocusSessions < 0 ||
+    (timer.endsAt !== null && !Number.isFinite(timer.endsAt))
+  ) {
+    throw new Error("Đồng hồ Pomodoro có dữ liệu không hợp lệ.");
+  }
+
+  const ref = studyRoomRef(roomId);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists() || snapshot.data().ownerUid !== uid) {
+      throw new Error("Chỉ người tạo phòng mới có thể điều khiển đồng hồ.");
+    }
+    if (snapshot.data().status !== "open") throw new Error("Phòng học đã kết thúc.");
+    if (
+      Number.isFinite(expectedEndAt) &&
+      (snapshot.data().timer?.running !== true || snapshot.data().timer?.endsAt !== expectedEndAt)
+    ) {
+      return false;
+    }
+    transaction.update(ref, { timer, updatedAt: serverTimestamp() });
+    return true;
+  });
+}
+
+export async function leaveStudyRoom(uid, roomId) {
+  const ref = studyRoomRef(roomId);
+  await setDoc(
+    studyRoomMediaRef(roomId, uid),
+    {
+      ready: false,
+      offer: null,
+      answer: null,
+      sessionId: null,
+      candidates: [],
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) return;
+
+    const room = snapshot.data();
+    if (room.ownerUid === uid) {
+      transaction.update(ref, {
+        status: "closed",
+        "timer.running": false,
+        "timer.endsAt": null,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    if ((room.members || []).includes(uid)) {
+      transaction.update(ref, {
+        members: arrayRemove(uid),
+        updatedAt: serverTimestamp(),
+      });
+    }
   });
 }

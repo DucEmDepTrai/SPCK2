@@ -29,6 +29,13 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - `go` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L84) chuyển thao tác click thành điều hướng nội bộ.
 - Dữ liệu hiển thị được tổng hợp ở `makeDashboardData` trong [`db.js`](src/db.js#L68), không tính trực tiếp trong component.
 
+### Phòng học trực tiếp
+
+- [`StudyRoom`](src/components/StudyRoom.jsx) hỗ trợ phòng tối đa hai tài khoản, đồng hồ Pomodoro đồng bộ qua Firestore và điều khiển timer chỉ dành cho người tạo phòng.
+- `createStudyRoom`, `joinStudyRoom` và `subscribeStudyRoom` trong [`db.js`](src/db.js) tạo phòng, cho người thứ hai tham gia bằng liên kết ngẫu nhiên và nhận cập nhật realtime.
+- Camera/micro mặc định tắt; chỉ gọi `getUserMedia` sau khi người dùng bấm bật. WebRTC dùng STUN để kết nối trực tiếp; mạng trường học/tường lửa có thể cần TURN server để kết nối ổn định hơn.
+- Trước khi dùng phòng trên Firebase, cần publish các rule `studyRooms` mới trong [`firestore.rules`](firestore.rules). Rule phòng cho phép người đã đăng nhập mở liên kết, nhưng chỉ thành viên phòng mới đọc/ghi media signaling; mỗi phòng giới hạn hai thành viên.
+
 ### Workspace học tập: Chat, Tóm tắt, Flashcard và Quiz
 
 - [`StudyWorkspace`](src/components/StudyWorkspace.jsx#L58) là màn hình dùng chung cho bốn chức năng; prop `page` quyết định giao diện và hành động.
@@ -95,7 +102,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - `saveChatExchange` trong [`db.js`](src/db.js#L176) lưu câu hỏi, câu trả lời và hoạt động chat.
 - `subscribeFlashcards`, `subscribeRecentSummaries`, `subscribeRecentQuizzes` và `subscribeChatHistory` trong [`db.js`](src/db.js#L189), [`db.js`](src/db.js#L197), [`db.js`](src/db.js#L205) và [`db.js`](src/db.js#L213) cung cấp dữ liệu realtime cho các trang.
 - `recordStudyMinute` trong [`db.js`](src/db.js#L226) tăng số phút học của ngày hiện tại.
-- [`firestore.rules`](firestore.rules#L1) chỉ cho phép người dùng đã đăng nhập đọc/ghi tài liệu thuộc UID của chính họ.
+- [`firestore.rules`](firestore.rules#L1) giới hạn dữ liệu học tập theo UID; riêng `studyRooms` dùng rule thành viên phòng để đồng bộ timer và WebRTC signaling giữa hai tài khoản.
 
 ## 5. Cấu hình và ghi chú
 

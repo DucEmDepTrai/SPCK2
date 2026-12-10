@@ -6,7 +6,13 @@ import Login from "./components/WelcomePage/login";
 import Dashboard from "./components/Dashboard/dashboard";
 import StudyWorkspace from "./components/StudyWorkspace";
 import StudyLibrary from "./components/StudyLibrary";
-import { saveDailyGoal, setLearningPathStepCompleted, subscribeDashboard } from "./db";
+import StudyRoom from "./components/StudyRoom";
+import {
+  createStudyRoom,
+  saveDailyGoal,
+  setLearningPathStepCompleted,
+  subscribeDashboard,
+} from "./db";
 import { auth, loginWithGoogle, loginWithEmail, registerWithEmail, logout } from "./firebase";
 
 // Chọn nội dung sau đăng nhập và đăng ký lắng nghe dữ liệu Dashboard.
@@ -27,9 +33,27 @@ function AuthenticatedApp({ user, page, setPage }) {
     [user.uid],
   );
 
-  const activePage = ["chat", "summary", "flashcards", "quiz", "library"].includes(page) ? page : "dashboard";
+  const activePage = ["chat", "summary", "flashcards", "quiz", "library", "studyRoom"].includes(page)
+    ? page
+    : "dashboard";
   if (activePage === "library") {
     return <StudyLibrary key={activePage} user={user} onBack={() => setPage("dashboard")} />;
+  }
+  if (activePage === "studyRoom") {
+    const roomId = new URLSearchParams(window.location.search).get("studyRoom");
+    return (
+      <StudyRoom
+        key={`${activePage}:${roomId || ""}`}
+        roomId={roomId || ""}
+        user={user}
+        onBack={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("studyRoom");
+          window.history.replaceState({}, "", url);
+          setPage("dashboard");
+        }}
+      />
+    );
   }
   if (activePage !== "dashboard") {
     return <StudyWorkspace key={activePage} page={activePage} user={user} onBack={() => setPage("dashboard")} />;
@@ -50,6 +74,7 @@ function AuthenticatedApp({ user, page, setPage }) {
       error={dashboardError}
       onNavigate={(href) => setPage(href.replace("/", "") || "dashboard")}
       onUpdateGoal={(minutes) => saveDailyGoal(user.uid, minutes)}
+      onCreateStudyRoom={(settings) => createStudyRoom(user.uid, settings)}
       onToggleLearningStep={(summaryId, sectionId, completed) =>
         setLearningPathStepCompleted(user.uid, summaryId, sectionId, completed)
       }
@@ -60,11 +85,12 @@ function AuthenticatedApp({ user, page, setPage }) {
 
 const App = () => {
   // Quản lý trạng thái đăng nhập và trang hiện tại của toàn ứng dụng.
-  const [page, setPage] = useState("welcome"); // "welcome" hoặc "login"
+  const hasStudyRoomLink = new URLSearchParams(window.location.search).has("studyRoom");
+  const [page, setPage] = useState(hasStudyRoomLink ? "login" : "welcome");
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true); // đang kiểm tra đã đăng nhập chưa
   const [authError, setAuthError] = useState("");
-  const nextPage = useRef("dashboard");
+  const nextPage = useRef(hasStudyRoomLink ? "studyRoom" : "dashboard");
 
   const openLogin = (target = "dashboard") => {
     nextPage.current = target;
@@ -78,7 +104,13 @@ const App = () => {
       auth,
       (u) => {
         setUser(u);
-        setPage(u ? nextPage.current : "welcome");
+        setPage(
+          u
+            ? nextPage.current
+            : new URLSearchParams(window.location.search).has("studyRoom")
+              ? "login"
+              : "welcome",
+        );
         setChecking(false);
         setAuthError("");
       },

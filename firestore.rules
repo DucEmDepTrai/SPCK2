@@ -4,5 +4,128 @@ service cloud.firestore {
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isRoomMember(roomId) {
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/studyRooms/$(roomId)).data.members;
+    }
+
+    function isValidRoomJoin() {
+      return signedIn() &&
+        resource.data.status == "open" &&
+        resource.data.members.size() == 1 &&
+        resource.data.members[0] == resource.data.ownerUid &&
+        request.auth.uid != resource.data.ownerUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["members", "updatedAt"]) &&
+        request.resource.data.members.size() == 2 &&
+        request.resource.data.members[0] == resource.data.ownerUid &&
+        request.resource.data.members[1] == request.auth.uid;
+    }
+
+    function isValidRoomLeave() {
+      return signedIn() &&
+        resource.data.members.size() == 2 &&
+        resource.data.members[0] == resource.data.ownerUid &&
+        resource.data.members[1] == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["members", "updatedAt"]) &&
+        request.resource.data.members == [resource.data.ownerUid];
+    }
+
+    match /studyRooms/{roomId} {
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly([
+          "ownerUid", "members", "topic", "focusMinutes", "breakMinutes",
+          "status", "timer", "createdAt", "updatedAt"
+        ]) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.members == [request.auth.uid] &&
+        request.resource.data.topic is string &&
+        request.resource.data.topic.size() > 0 &&
+        request.resource.data.topic.size() <= 80 &&
+        request.resource.data.focusMinutes is int &&
+        request.resource.data.focusMinutes >= 5 &&
+        request.resource.data.focusMinutes <= 90 &&
+        request.resource.data.breakMinutes is int &&
+        request.resource.data.breakMinutes >= 1 &&
+        request.resource.data.breakMinutes <= 30 &&
+        request.resource.data.status == "open" &&
+        request.resource.data.timer is map &&
+        request.resource.data.timer.keys().hasOnly([
+          "phase", "running", "remainingSeconds", "endsAt", "completedFocusSessions"
+        ]) &&
+        request.resource.data.timer.phase == "focus" &&
+        request.resource.data.timer.running == false &&
+        request.resource.data.timer.remainingSeconds == request.resource.data.focusMinutes * 60 &&
+        request.resource.data.timer.endsAt == null &&
+        request.resource.data.timer.completedFocusSessions == 0;
+
+      allow get: if signedIn();
+      allow list: if false;
+      allow update: if isValidRoomJoin() ||
+        isValidRoomLeave() ||
+        (
+          signedIn() &&
+          resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["timer", "updatedAt"]) &&
+          request.resource.data.timer is map &&
+          request.resource.data.timer.keys().hasOnly([
+            "phase", "running", "remainingSeconds", "endsAt", "completedFocusSessions"
+          ]) &&
+          request.resource.data.timer.phase in ["focus", "break"] &&
+          request.resource.data.timer.running is bool &&
+          request.resource.data.timer.remainingSeconds is int &&
+          request.resource.data.timer.remainingSeconds >= 0 &&
+          request.resource.data.timer.remainingSeconds <= 5400 &&
+          request.resource.data.timer.completedFocusSessions is int &&
+          request.resource.data.timer.completedFocusSessions >= 0 &&
+          (
+            request.resource.data.timer.endsAt == null ||
+            request.resource.data.timer.endsAt is int
+          )
+        ) ||
+        (
+          signedIn() &&
+          resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "timer", "updatedAt"]) &&
+          request.resource.data.status == "closed" &&
+          request.resource.data.timer.running == false &&
+          request.resource.data.timer.endsAt == null
+        );
+      allow delete: if signedIn() &&
+        resource.data.ownerUid == request.auth.uid &&
+        resource.data.status == "closed";
+
+      match /media/{userId} {
+        allow read: if isRoomMember(roomId);
+        allow create, update: if isRoomMember(roomId) &&
+          request.auth.uid == userId &&
+          request.resource.data.keys().hasOnly([
+            "ready", "offer", "answer", "sessionId", "candidates", "updatedAt"
+          ]) &&
+          request.resource.data.ready is bool &&
+          request.resource.data.candidates is list &&
+          request.resource.data.candidates.size() <= 150 &&
+          (
+            !("sessionId" in request.resource.data) ||
+            request.resource.data.sessionId == null ||
+            request.resource.data.sessionId is string
+          ) &&
+          (
+            !("offer" in request.resource.data) ||
+            request.resource.data.offer == null ||
+            request.resource.data.offer is map
+          ) &&
+          (
+            !("answer" in request.resource.data) ||
+            request.resource.data.answer == null ||
+            request.resource.data.answer is map
+          );
+        allow delete: if isRoomMember(roomId) && request.auth.uid == userId;
+      }
+    }
   }
 }
