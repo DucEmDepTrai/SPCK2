@@ -499,14 +499,16 @@ export async function summarizeDocument(source) {
     summaryModel,
   );
   const summary = await generateText(
-    `Tạo ghi chú học tập tiếng Việt rõ ràng, dễ ôn và không biến thành một khối văn bản dài. ` +
+    `Tạo ghi chú học tập tiếng Việt theo phương pháp Cornell, dễ ôn và không biến thành một khối văn bản dài. ` +
       `Trả về Markdown thuần, không dùng code fence, theo cấu trúc sau:\n` +
       `# [Tên chủ đề ngắn]\n` +
-      `## Tổng quan nhanh\n[Một đoạn tối đa 2 câu]\n` +
-      `## Phần 1: [Tên phần]\n- [Ý chính giải thích ngắn gọn]\n- [Ví dụ, công thức hoặc chi tiết quan trọng nếu có]\n` +
-      `## Phần 2: [Tên phần]\n...\n## Từ khóa cần nhớ\n- **[Từ khóa]**: [Giải thích]\n` +
-      `## Câu hỏi tự kiểm tra\n1. [Câu hỏi ngắn]\n## Ghi nhớ cuối cùng\n- [Điều cần nhớ]\n` +
-      `Chia kiến thức thành 3–6 phần theo thứ tự học hợp lý; nếu nguồn chỉ hỗ trợ ít phần hơn, không tự bịa thêm. ` +
+      `## Phần 1: [Tên phần]\n` +
+      `### Gợi ý: [Câu hỏi tự kiểm tra hoặc từ khóa ngắn]\n- [Ghi chép giải thích, ví dụ hoặc công thức có căn cứ]\n` +
+      `### Gợi ý: [Câu hỏi hoặc từ khóa tiếp theo]\n- [Ghi chép tương ứng]\n` +
+      `## Phần 2: [Tên phần]\n...\n## Tóm tắt cuối\n[Một đoạn ngắn tổng hợp ý cốt lõi]\n` +
+      `Chia kiến thức thành 2–6 phần theo thứ tự học hợp lý; nếu nguồn chỉ hỗ trợ ít phần hơn, không tự bịa thêm. ` +
+      `Trong mỗi phần tạo 2–4 cặp Gợi ý/Ghi chép: gợi ý phải là câu hỏi gợi nhớ hoặc từ khóa ngắn, ` +
+      `ghi chép bên dưới phải trả lời/giải thích trực tiếp gợi ý đó. Giữ ghi chép cô đọng nhưng đủ ý để ôn. ` +
       `Mỗi phần tập trung một ý riêng, gộp ý trùng và giữ chính xác định nghĩa, công thức, điều kiện, số liệu. ` +
       `Giữ nhãn trích dẫn nguồn nguyên văn bên cạnh ý được trích; mọi ý phải có căn cứ trong tài liệu. ` +
       `Không thêm kiến thức ngoài nguồn; tự đối chiếu và sửa hoặc bỏ chi tiết chưa được hỗ trợ.`,
@@ -525,8 +527,8 @@ export async function summarizeDocument(source) {
   const verifiedSummary = await generateText(
     `Rà soát bản tóm tắt sau, đối chiếu từng thông tin với tài liệu nguồn. ` +
       `Sửa hoặc bỏ mọi chi tiết không được nguồn hỗ trợ; giữ đúng số liệu, điều kiện, quan hệ nhân quả ` +
-      `và khác biệt giữa các tài liệu. Không thêm kiến thức ngoài nguồn. Giữ nguyên cấu trúc Markdown, ` +
-      `các tiêu đề "## Phần n:" và nhãn trích dẫn chính xác; đảm bảo mọi tài liệu đều được trích dẫn. ` +
+      `và khác biệt giữa các tài liệu. Không thêm kiến thức ngoài nguồn. Giữ nguyên cấu trúc Cornell Markdown, ` +
+      `các tiêu đề "## Phần n:", cặp "### Gợi ý:" và nhãn trích dẫn chính xác; đảm bảo mọi tài liệu đều được trích dẫn. ` +
       `Chỉ trả về bản tóm tắt đã kiểm chứng.\n\n` +
       `BẢN TÓM TẮT CẦN RÀ SOÁT:\n${summary}`,
     evidence,

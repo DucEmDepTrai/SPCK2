@@ -1,5 +1,5 @@
 const NON_STUDY_HEADINGS =
-  /^(?:tổng quan(?: nhanh)?|tóm tắt(?: nhanh)?|ý chính|từ khóa(?: cần nhớ)?|thuật ngữ|câu hỏi(?: tự kiểm tra)?|tự kiểm tra|ghi nhớ(?: cuối cùng)?|kết luận|key terms|review questions)$/i;
+  /^(?:tổng quan(?: nhanh)?|tóm tắt(?: nhanh| cuối)?|ý chính|từ khóa(?: cần nhớ)?|thuật ngữ|câu hỏi(?: tự kiểm tra)?|tự kiểm tra|ghi nhớ(?: cuối cùng)?|kết luận|key terms|review questions)$/i;
 
 function cleanText(value) {
   return value

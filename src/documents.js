@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import mammoth from "mammoth";
 
 // Giới hạn kích thước đầu vào để tránh xử lý các tệp hoặc văn bản quá lớn.
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_STUDY_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_TEXT_CHARS = 300_000;
 const TEXT_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
@@ -80,8 +80,8 @@ async function extractPdf(file) {
 
 export async function extractStudyDocument(file) {
   // Chọn bộ đọc theo phần mở rộng và trả về cùng một cấu trúc tài liệu cho ứng dụng.
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error(`"${file.name}" vượt quá giới hạn 10 MB.`);
+  if (file.size > MAX_STUDY_FILE_BYTES) {
+    throw new Error(`"${file.name}" vượt quá giới hạn 25 MB.`);
   }
 
   const type = extension(file.name);

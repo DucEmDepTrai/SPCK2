@@ -1,3 +1,4 @@
+import { parseCornellEntries } from "../cornellNotes";
 import "./SummaryContent.css";
 
 function parseSummary(content) {
@@ -22,13 +23,16 @@ function parseSummary(content) {
     else currentSection?.lines.push(heading[2]);
   });
 
-  if (!sections.length && intro.some((line) => line.trim())) {
+  const summaryIndex = sections.findIndex((section) => /^tóm tắt(?: cuối)?$/i.test(section.title.trim()));
+  const summarySection = summaryIndex >= 0 ? sections.splice(summaryIndex, 1)[0] : null;
+  if (!sections.length && !summarySection && intro.some((line) => line.trim())) {
     sections.push({ title: "Tóm tắt nội dung", lines: intro.splice(0) });
   }
   return {
     title: title.join(" "),
     intro: intro.filter((line) => line.trim()),
     sections,
+    summarySection,
   };
 }
 
@@ -75,9 +79,14 @@ function SummaryLines({ lines }) {
   });
 }
 
-export default function SummaryContent({ content, compact = false }) {
+export default function SummaryContent({
+  content,
+  compact = false,
+}) {
   const summary = parseSummary(content);
-  if (!summary.title && !summary.sections.length && !summary.intro.length) {
+  const hasCornellEntries = summary.sections.some((section) => parseCornellEntries(section.lines).length);
+
+  if (!summary.title && !summary.sections.length && !summary.intro.length && !summary.summarySection) {
     return <p className="summary-empty">Chưa có nội dung tóm tắt.</p>;
   }
 
@@ -85,7 +94,7 @@ export default function SummaryContent({ content, compact = false }) {
     <article className={`summary-note${compact ? " summary-note-compact" : ""}`}>
       {summary.title && (
         <header className="summary-heading">
-          <span>GHI CHÚ HỌC TẬP</span>
+          <span>{hasCornellEntries ? "GHI CHÚ CORNELL" : "GHI CHÚ HỌC TẬP"}</span>
           <h2>{summary.title}</h2>
         </header>
       )}
@@ -95,18 +104,44 @@ export default function SummaryContent({ content, compact = false }) {
         </div>
       )}
       <div className="summary-sections">
-        {summary.sections.map((section, index) => (
-          <section className="summary-section" key={`${section.title}-${index}`}>
-            <h3>
-              <span>{index + 1}</span>
-              {section.title.replace(/^\*\*|\*\*$/g, "")}
-            </h3>
-            <div className="summary-section-body">
-              <SummaryLines lines={section.lines} />
-            </div>
-          </section>
-        ))}
+        {summary.sections.map((section, index) => {
+          const cornellEntries = parseCornellEntries(section.lines);
+          return (
+            <section className="summary-section" key={`${section.title}-${index}`}>
+              <h3>
+                <span>{index + 1}</span>
+                {section.title.replace(/^\*\*|\*\*$/g, "")}
+              </h3>
+              <div className="summary-section-body">
+                {cornellEntries.length ? (
+                  <div className="cornell-notes">
+                    <div className="cornell-labels" aria-hidden="true">
+                      <span>GỢI Ý / CÂU HỎI</span>
+                      <span>GHI CHÉP</span>
+                    </div>
+                    {cornellEntries.map((entry, entryIndex) => (
+                      <div className="cornell-entry" key={`${entry.cue}-${entryIndex}`}>
+                        <div className="cornell-cue">{renderInline(entry.cue)}</div>
+                        <div className="cornell-detail"><SummaryLines lines={entry.notes} /></div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <SummaryLines lines={section.lines} />
+                )}
+              </div>
+            </section>
+          );
+        })}
       </div>
+      {summary.summarySection && (
+        <section className="summary-section summary-final">
+          <h3><span aria-hidden="true">✓</span>Tóm tắt cuối</h3>
+          <div className="summary-section-body">
+            <SummaryLines lines={summary.summarySection.lines} />
+          </div>
+        </section>
+      )}
     </article>
   );
 }

@@ -33,6 +33,15 @@
   background: rgba(255, 255, 255, 0.035);
 }
 
+.summary-final {
+  border-left: 3px solid #34d399;
+}
+
+.summary-final h3 > span {
+  color: #a7f3d0 !important;
+  background: rgba(52, 211, 153, 0.12) !important;
+}
+
 .summary-overview {
   border-left: 3px solid #818cf8;
   color: #cbd5f7;
@@ -132,6 +141,54 @@
   color: #9ba6cb;
 }
 
+.cornell-notes {
+  overflow: hidden;
+  border: 1px solid rgba(165, 180, 252, 0.18);
+  border-radius: 12px;
+}
+
+.cornell-labels,
+.cornell-entry {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.36fr) minmax(0, 1fr);
+}
+
+.cornell-labels {
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.1);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.cornell-labels span,
+.cornell-cue,
+.cornell-detail {
+  padding: 11px 13px;
+}
+
+.cornell-entry + .cornell-entry {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cornell-cue {
+  color: #ddd6fe;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  font-weight: 700;
+}
+
+.cornell-detail {
+  color: #cbd2e9;
+}
+
+.cornell-detail p {
+  margin: 0 0 7px;
+}
+
+.cornell-detail p:last-child {
+  margin-bottom: 0;
+}
+
 .summary-note-compact {
   gap: 10px;
   margin: 0;
@@ -159,5 +216,16 @@
   .summary-overview,
   .summary-section {
     padding: 15px;
+  }
+
+  .cornell-labels,
+  .cornell-entry {
+    grid-template-columns: minmax(100px, 0.38fr) minmax(0, 1fr);
+  }
+
+  .cornell-labels span,
+  .cornell-cue,
+  .cornell-detail {
+    padding: 9px;
   }
 }

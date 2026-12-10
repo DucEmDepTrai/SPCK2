@@ -7,7 +7,8 @@ test("extracts numbered lesson parts and useful review details", () => {
     "# Quang hợp\n" +
       "## Tổng quan nhanh\nThực vật chuyển hóa năng lượng ánh sáng.\n" +
       "## Phần 1: Pha sáng\n- Tạo ATP và giải phóng oxygen.\n" +
-      "## Phần 2: Chu trình Calvin\n- Dùng CO2 để tạo đường.",
+      "## Phần 2: Chu trình Calvin\n- Dùng CO2 để tạo đường.\n" +
+      "## Tóm tắt cuối\nQuang hợp chuyển hóa năng lượng ánh sáng.",
   );
 
   assert.deepEqual(

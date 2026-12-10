@@ -22,6 +22,7 @@ import {
   extractStudyDocument,
   loadStudyDraft,
   loadChatHistory,
+  MAX_STUDY_FILE_BYTES,
   MAX_STUDY_FILES,
   MAX_STUDY_TOTAL_BYTES,
   MAX_STUDY_TOTAL_TEXT_CHARS,
@@ -659,7 +660,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
                 />
               </label>
               <p className="sw-upload-hint">
-                Tối đa {MAX_STUDY_FILES} tệp, 10 MB mỗi tệp, 50 MB tổng dung lượng và{" "}
+                Tối đa {MAX_STUDY_FILES} tệp, {MAX_STUDY_FILE_BYTES / (1024 * 1024)} MB mỗi tệp, 50 MB tổng dung lượng và{" "}
                 {MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự văn bản.
                 {" "}Tài liệu được giữ trên thiết bị này; nhấn “Xóa” để gỡ khi không cần.
                 {uploading ? " Đang xử lý và lưu tài liệu…" : ""}
@@ -904,7 +905,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
                 )}
               </div>
               <p className="sw-upload-hint">
-                Tối đa {MAX_STUDY_FILES} tệp, 10 MB mỗi tệp, 50 MB tổng dung lượng và{" "}
+                Tối đa {MAX_STUDY_FILES} tệp, {MAX_STUDY_FILE_BYTES / (1024 * 1024)} MB mỗi tệp, 50 MB tổng dung lượng và{" "}
                 {MAX_STUDY_TOTAL_TEXT_CHARS.toLocaleString("vi-VN")} ký tự văn bản.
                 {" "}Tài liệu được giữ trên thiết bị này; nhấn “Xóa” để gỡ khi không cần.
                 {uploading ? " Đang xử lý và lưu tài liệu…" : ""}
