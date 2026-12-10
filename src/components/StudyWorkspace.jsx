@@ -262,15 +262,16 @@ export default function StudyWorkspace({ page, user, onBack }) {
     event.target.value = "";
     if (!selected.length) return;
 
-    const uniqueFiles = selected.filter(
-      (file) =>
-        !documents.some(
-          (document) =>
-            document.id === `${file.name}:${file.size}:${file.lastModified}`,
-        ),
-    );
+    const knownDocumentIds = new Set(documents.map((document) => document.id));
+    const selectedDocumentIds = new Set();
+    const uniqueFiles = selected.filter((file) => {
+      const id = `${file.name}:${file.size}:${file.lastModified}`;
+      if (knownDocumentIds.has(id) || selectedDocumentIds.has(id)) return false;
+      selectedDocumentIds.add(id);
+      return true;
+    });
     if (!uniqueFiles.length) {
-      setError("Các tệp này đã có trong danh sách tài liệu.");
+      setError("Các tệp này đã có trong danh sách tài liệu hoặc bị trùng trong lần chọn.");
       return;
     }
     if (documents.length + uniqueFiles.length > MAX_STUDY_FILES) {

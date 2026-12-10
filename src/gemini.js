@@ -113,15 +113,31 @@ async function mapSourceBatches(
 ) {
   // Tóm tắt lần lượt từng lô nguồn và yêu cầu mỗi lô giữ lại trích dẫn.
   const batches = splitSourcesIntoBatches(sources, SUMMARY_BATCH_CHARS);
-  return mapWithConcurrency(batches, SUMMARY_MAP_CONCURRENCY, async (batch, index) => {
-    const content = await generateText(instruction, batch, {
-      modelName,
-      thinking: "medium",
-      generationConfig: { maxOutputTokens: outputTokens, temperature: 0.2 },
-    });
-    assertMappedSourcesAreCited(content, batch);
-    return { name: `Ghi chú nhóm ${index + 1}`, text: content };
-  });
+  let noteIndex = 0;
+  async function summarizeBatch(batch) {
+    try {
+      const content = await generateText(instruction, batch, {
+        modelName,
+        thinking: "low",
+        generationConfig: { maxOutputTokens: outputTokens, temperature: 0.2 },
+      });
+      assertMappedSourcesAreCited(content, batch);
+      noteIndex += 1;
+      return [{ name: `Ghi chú nhóm ${noteIndex}`, text: content }];
+    } catch (error) {
+      if (error?.reason !== "MAX_TOKENS" || batch.length <= 1) throw error;
+      const midpoint = Math.ceil(batch.length / 2);
+      const firstHalf = await summarizeBatch(batch.slice(0, midpoint));
+      const secondHalf = await summarizeBatch(batch.slice(midpoint));
+      return [...firstHalf, ...secondHalf];
+    }
+  }
+  const groupedNotes = await mapWithConcurrency(
+    batches,
+    SUMMARY_MAP_CONCURRENCY,
+    summarizeBatch,
+  );
+  return groupedNotes.flat();
 }
 
 async function prepareStudyEvidence(source, instruction, modelName = model) {
@@ -154,9 +170,10 @@ function formatQuotaError(result, modelName = model) {
   return `Gemini đã vượt giới hạn quota/tốc độ yêu cầu cho model "${modelName}".${retryHint} Có thể kiểm tra giới hạn và thay model trong Google AI Studio.`;
 }
 
-function createApiError(message, status) {
+function createApiError(message, status, reason) {
   const error = new Error(message);
   error.status = status;
+  if (reason) error.reason = reason;
   return error;
 }
 
@@ -230,6 +247,7 @@ async function readStream(response, onChunk, touch, modelName) {
       throw createApiError(
         "AI chạm giới hạn độ dài phản hồi. Hãy giảm số câu/thẻ hoặc chia nhỏ tài liệu rồi thử lại.",
         422,
+        "MAX_TOKENS",
       );
     }
     const text = (candidate?.content?.parts || [])
@@ -387,6 +405,7 @@ async function generateText(
       throw createApiError(
         "AI chạm giới hạn độ dài phản hồi. Hãy giảm số câu/thẻ hoặc chia nhỏ tài liệu rồi thử lại.",
         422,
+        "MAX_TOKENS",
       );
     }
     const responseText = (candidate?.content?.parts || [])
@@ -488,7 +507,7 @@ export async function summarizeDocument(source) {
     evidence,
     {
       modelName: summaryModel,
-      thinking: "medium",
+      thinking: "low",
       generationConfig: { maxOutputTokens: 8192, temperature: 0.2 },
     },
   );
@@ -506,12 +525,85 @@ export async function summarizeDocument(source) {
     evidence,
     {
       modelName: summaryModel,
-      thinking: "medium",
+      thinking: "low",
       generationConfig: { maxOutputTokens: 8192, temperature: 0.1 },
     },
   );
   assertGroundedOutput(verifiedSummary, evidence, true);
   return verifiedSummary;
+}
+
+function assertValidQuiz(questions, references, count) {
+  if (
+    !Array.isArray(questions) ||
+    !questions.length ||
+    questions.length > count ||
+    questions.some(
+      (item) =>
+        !item ||
+        typeof item.q !== "string" ||
+        !item.q.trim() ||
+        !Array.isArray(item.options) ||
+        item.options.length !== 4 ||
+        item.options.some((option) => typeof option !== "string" || !option.trim()) ||
+        typeof item.explain !== "string" ||
+        !item.explain.trim() ||
+        (references.size > 0 && !references.has(item.source)) ||
+        !Number.isInteger(item.answer) ||
+        item.answer < 0 ||
+        item.answer > 3,
+    )
+  ) {
+    throw new Error("AI chưa tạo được đề hợp lệ. Vui lòng thử lại.");
+  }
+}
+
+async function generateQuizSet(evidence, references, count) {
+  const result = parseJson(
+    await generateText(
+      `Tạo tối đa ${count} câu trắc nghiệm bằng tiếng Việt từ nội dung sau. ` +
+        `Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. Giải thích đáp án ngắn gọn trong một câu. ` +
+        `Mọi đáp án phải kiểm chứng được từ nguồn; ` +
+        `trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
+        `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]"}].`,
+      evidence,
+      {
+        modelName: summaryModel,
+        thinking: "low",
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: Math.min(12000, Math.max(3000, count * 500)),
+          temperature: 0.2,
+        },
+      },
+    ),
+  );
+  assertValidQuiz(result, references, count);
+  return result;
+}
+
+async function verifyQuizSet(questions, evidence, references, count) {
+  const result = parseJson(
+    await generateText(
+      `Đối chiếu từng câu trắc nghiệm với tài liệu nguồn. Chỉ giữ câu có đáp án và giải thích được nguồn hỗ trợ; ` +
+        `sửa đáp án sai, bỏ câu mơ hồ hoặc lặp ý. Không thêm kiến thức ngoài nguồn. ` +
+        `Mỗi câu phải có đúng 4 lựa chọn, answer từ 0 đến 3 và source là nhãn nguồn nguyên văn. ` +
+        `Giữ tối đa ${count} câu và chỉ trả về JSON array theo đúng cấu trúc đã cho.\n\n` +
+        `CÂU HỎI CẦN KIỂM TRA:\n${JSON.stringify(questions)}`,
+      evidence,
+      {
+        modelName: summaryModel,
+        thinking: "low",
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: Math.min(12000, Math.max(3000, count * 500)),
+          temperature: 0.1,
+        },
+      },
+    ),
+  );
+  assertValidQuiz(result, references, count);
+  return result;
 }
 
 // ---------- Trang Flashcard ----------
@@ -546,6 +638,58 @@ function assertValidFlashcards(cards, references, count) {
   }
 }
 
+async function generateFlashcardSet(evidence, references, count) {
+  const result = parseJson(
+    await generateText(
+      `Dựa trên toàn bộ nội dung dưới đây, tạo tối đa ${count} flashcard hữu ích bằng tiếng Việt. ` +
+        `Mỗi thẻ phải kiểm tra một mục tiêu học tập riêng; không lặp cùng khái niệm bằng cách đổi câu chữ, ` +
+        `không tạo nhiều thẻ chỉ hỏi định nghĩa/chức năng của cùng một khái niệm. ` +
+        `Trường concept là tên ngắn, thống nhất của khái niệm được kiểm tra; không dùng cùng concept cho hai thẻ. ` +
+        `Ưu tiên kiến thức trọng tâm, quan hệ giữa các ý, quy trình, dữ kiện và ví dụ; sắp xếp từ nền tảng đến ứng dụng. ` +
+        `Giữ câu hỏi và đáp án ngắn gọn, không bịa dữ kiện. Trước khi trả JSON, tự đối chiếu từng thẻ với nguồn ` +
+        `và bỏ thẻ không được hỗ trợ. Nếu nguồn không đủ cho ${count} thẻ khác nhau, hãy trả ít hơn thay vì lặp. ` +
+        `Trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
+        `Chỉ trả về JSON array theo mẫu [{"front":"câu hỏi","back":"câu trả lời","concept":"khái niệm","source":"[tên tài liệu, đoạn 1]"}].`,
+      evidence,
+      {
+        modelName: summaryModel,
+        thinking: "low",
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
+          temperature: 0.2,
+        },
+      },
+    ),
+  );
+  assertValidFlashcards(result, references, count);
+  return result;
+}
+
+async function verifyFlashcardSet(cards, evidence, references, count) {
+  const result = parseJson(
+    await generateText(
+      `Kiểm tra từng flashcard dưới đây với tài liệu nguồn. Chỉ giữ thẻ có câu hỏi, đáp án và khái niệm ` +
+        `được nguồn hỗ trợ rõ ràng; sửa lỗi sai nếu có, bỏ thẻ không thể xác minh hoặc trùng ý. ` +
+        `Không thêm kiến thức ngoài nguồn. Giữ trường source là nguyên văn nhãn nguồn hợp lệ. ` +
+        `Giữ tối đa ${count} thẻ và chỉ trả về JSON array đúng cấu trúc đã cho.\n\n` +
+        `FLASHCARD CẦN KIỂM TRA:\n${JSON.stringify(cards)}`,
+      evidence,
+      {
+        modelName: summaryModel,
+        thinking: "low",
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
+          temperature: 0.1,
+        },
+      },
+    ),
+  );
+  assertValidFlashcards(result, references, count);
+  return result;
+}
+
 export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
   // Sinh flashcard dạng JSON, kiểm tra nguồn và loại các thẻ lặp theo khái niệm/câu hỏi.
   const sources = normalizeSources(source);
@@ -561,54 +705,24 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
   const references = new Set(
     evidence.flatMap((item) => extractReferenceLabels(item.text || "")),
   );
-  const result = parseJson(
-    await generateText(
-      `Dựa trên toàn bộ nội dung dưới đây, tạo tối đa ${count} flashcard hữu ích bằng tiếng Việt. ` +
-        `Mỗi thẻ phải kiểm tra một mục tiêu học tập riêng; không lặp cùng khái niệm bằng cách đổi câu chữ, ` +
-        `không tạo nhiều thẻ chỉ hỏi định nghĩa/chức năng của cùng một khái niệm. ` +
-        `Trường concept là tên ngắn, thống nhất của khái niệm được kiểm tra; không dùng cùng concept cho hai thẻ. ` +
-        `Ưu tiên kiến thức trọng tâm, quan hệ giữa các ý, quy trình, dữ kiện và ví dụ; sắp xếp từ nền tảng đến ứng dụng. ` +
-        `Giữ câu hỏi và đáp án ngắn gọn, không bịa dữ kiện. Trước khi trả JSON, tự đối chiếu từng thẻ với nguồn ` +
-        `và bỏ thẻ không được hỗ trợ. Nếu nguồn không đủ cho ${count} thẻ khác nhau, hãy trả ít hơn thay vì lặp. ` +
-        `Trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
-        `Chỉ trả về JSON array theo mẫu [{"front":"câu hỏi","back":"câu trả lời","concept":"khái niệm","source":"[tên tài liệu, đoạn 1]"}].`,
-      evidence,
-        {
-          modelName: summaryModel,
-          thinking: "medium",
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
-            temperature: 0.2,
-          },
-        },
-    ),
-  );
-  assertValidFlashcards(result, references, count);
-
-  let verifiedResult = result;
-  if (needsFullVerification) {
-    verifiedResult = parseJson(
-      await generateText(
-        `Kiểm tra từng flashcard dưới đây với tài liệu nguồn. Chỉ giữ thẻ có câu hỏi, đáp án và khái niệm ` +
-          `được nguồn hỗ trợ rõ ràng; sửa lỗi sai nếu có, bỏ thẻ không thể xác minh hoặc trùng ý. ` +
-          `Không thêm kiến thức ngoài nguồn. Giữ trường source là nguyên văn nhãn nguồn hợp lệ. ` +
-          `Giữ tối đa ${count} thẻ và chỉ trả về JSON array đúng cấu trúc đã cho.\n\n` +
-          `FLASHCARD CẦN KIỂM TRA:\n${JSON.stringify(result)}`,
-        evidence,
-        {
-          modelName: summaryModel,
-          thinking: "medium",
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
-            temperature: 0.1,
-          },
-        },
-      ),
-    );
-    assertValidFlashcards(verifiedResult, references, count);
+  let targetCount = count;
+  let verifiedResult;
+  while (true) {
+    try {
+      const generated = await generateFlashcardSet(evidence, references, targetCount);
+      verifiedResult = needsFullVerification
+        ? await verifyFlashcardSet(generated, evidence, references, targetCount)
+        : generated;
+      break;
+    } catch (error) {
+      const reducedCount = Math.max(3, Math.floor(targetCount / 2));
+      if (error?.reason !== "MAX_TOKENS" || targetCount <= 3 || reducedCount === targetCount) {
+        throw error;
+      }
+      targetCount = reducedCount;
+    }
   }
+
   const seenConcepts = new Set();
   const seenQuestions = new Set();
   const uniqueCards = verifiedResult.filter((card) => {
@@ -628,8 +742,12 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
 // ---------- Trang Quiz ----------
 export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
   // Sinh câu trắc nghiệm dạng JSON rồi kiểm tra cấu trúc, đáp án và nhãn nguồn.
+  const sources = normalizeSources(source);
+  const needsFullVerification =
+    sourceTextLength(sources) > SUMMARY_BATCH_CHARS ||
+    sources.some((item) => item.inlineData);
   const evidence = await prepareStudyEvidence(
-    source,
+    sources,
     `Trích xuất định nghĩa, kiến thức trọng tâm, dữ kiện, công thức, quy trình và ví dụ cần nhớ. ` +
       `Giữ nguyên nhãn nguồn và chỉ ghi điều được tài liệu hỗ trợ.`,
     summaryModel,
@@ -637,40 +755,19 @@ export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
   const references = new Set(
     evidence.flatMap((item) => extractReferenceLabels(item.text || "")),
   );
-  const result = parseJson(
-    await generateText(
-      `Tạo ${count} câu trắc nghiệm bằng tiếng Việt từ nội dung sau. ` +
-        `Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. Giải thích đáp án ngắn gọn trong một câu. ` +
-        `Mọi đáp án phải kiểm chứng được từ nguồn; ` +
-        `trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
-        `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]"}].`,
-      evidence,
-        {
-          modelName: summaryModel,
-          thinking: "low",
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: Math.min(12000, Math.max(3000, count * 500)),
-            temperature: 0.2,
-          },
-        },
-    ),
-  );
-  if (
-    !Array.isArray(result) ||
-    !result.length ||
-    result.some(
-      (item) =>
-        !item.q ||
-        !Array.isArray(item.options) ||
-        item.options.length !== 4 ||
-        (references.size > 0 && !references.has(item.source)) ||
-        !Number.isInteger(item.answer) ||
-        item.answer < 0 ||
-        item.answer > 3,
-    )
-  ) {
-    throw new Error("AI chưa tạo được đề hợp lệ. Vui lòng thử lại.");
+  let targetCount = count;
+  while (true) {
+    try {
+      const questions = await generateQuizSet(evidence, references, targetCount);
+      return needsFullVerification
+        ? await verifyQuizSet(questions, evidence, references, targetCount)
+        : questions;
+    } catch (error) {
+      const reducedCount = Math.max(3, Math.floor(targetCount / 2));
+      if (error?.reason !== "MAX_TOKENS" || targetCount <= 3 || reducedCount === targetCount) {
+        throw error;
+      }
+      targetCount = reducedCount;
+    }
   }
-  return result;
 }
