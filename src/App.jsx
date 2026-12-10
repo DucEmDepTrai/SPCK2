@@ -43,6 +43,8 @@ function AuthenticatedApp({ user, page, setPage }) {
       goal={dashboardData?.goal}
       activities={dashboardData?.activities}
       streak={dashboardData?.streak}
+      dueFlashcards={dashboardData?.dueFlashcards}
+      learningPath={dashboardData?.learningPath}
       loading={!dashboardData && !dashboardError}
       error={dashboardError}
       onNavigate={(href) => setPage(href.replace("/", "") || "dashboard")}

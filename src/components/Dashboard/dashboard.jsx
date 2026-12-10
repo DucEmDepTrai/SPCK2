@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 const DAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const EMPTY_STATS = [
   { icon: "clock", label: "Thời gian học hôm nay", value: "0 phút", note: "Chưa có thời gian học" },
@@ -67,6 +69,26 @@ function initials(name = "") {
   return name.split(" ").filter(Boolean).slice(-2).map((w) => w[0]).join("").toUpperCase() || "U";
 }
 
+function getStudyChallenge() {
+  const value = new URLSearchParams(window.location.search).get("studyChallenge");
+  if (!value) return null;
+  try {
+    const challenge = JSON.parse(value);
+    if (
+      typeof challenge.topic !== "string" ||
+      !challenge.topic.trim() ||
+      !Number.isInteger(challenge.minutes) ||
+      challenge.minutes < 5 ||
+      challenge.minutes > 60
+    ) {
+      return null;
+    }
+    return { topic: challenge.topic.trim().slice(0, 80), minutes: challenge.minutes };
+  } catch {
+    return null;
+  }
+}
+
 export default function Dashboard({
   user = { name: "Bạn", email: "" },
   stats = EMPTY_STATS,
@@ -75,6 +97,8 @@ export default function Dashboard({
   goal = { done: 0, target: 120 },
   activities = [],
   streak = 0,
+  dueFlashcards = 0,
+  learningPath = [],
   loading = false,
   error = "",
   onLogout,
@@ -97,6 +121,63 @@ export default function Dashboard({
   const unavailable = !loading && Boolean(error);
   const R = 46;
   const C = 2 * Math.PI * R;
+  const [challengeTopic, setChallengeTopic] = useState("");
+  const [shareNotice, setShareNotice] = useState("");
+  const [challengeLink, setChallengeLink] = useState("");
+  const [incomingChallenge] = useState(getStudyChallenge);
+  const [challengeSeconds, setChallengeSeconds] = useState(0);
+  const challengeRunning = challengeSeconds > 0;
+
+  useEffect(() => {
+    if (!challengeRunning) return undefined;
+    const timer = window.setInterval(() => {
+      setChallengeSeconds((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [challengeRunning]);
+
+  async function shareStudyChallenge() {
+    const challenge = {
+      topic: challengeTopic.trim() || "chủ đề bạn đang học",
+      minutes: 15,
+    };
+    const link = new URL(window.location.href);
+    link.searchParams.set("studyChallenge", JSON.stringify(challenge));
+    const url = link.toString();
+    setChallengeLink(url);
+    setShareNotice("");
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "Thử thách học cùng StudyAI",
+          text: `Cùng học ${challenge.minutes} phút về ${challenge.topic} nhé!`,
+          url,
+        });
+        setShareNotice("Đã mở bảng chia sẻ thử thách.");
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setShareNotice("Đã sao chép liên kết. Gửi cho bạn bè để cùng bắt đầu.");
+      } else {
+        setShareNotice("Sao chép liên kết bên dưới và gửi cho bạn bè nhé.");
+      }
+    } catch (shareError) {
+      if (shareError.name === "AbortError") {
+        setShareNotice("Đã hủy chia sẻ. Bạn vẫn có thể sao chép liên kết bên dưới.");
+      } else {
+        setShareNotice("Không thể tự sao chép liên kết. Hãy sao chép liên kết bên dưới.");
+      }
+    }
+  }
+
+  async function copyStudyChallenge() {
+    try {
+      await navigator.clipboard.writeText(challengeLink);
+      setShareNotice("Đã sao chép liên kết. Gửi cho bạn bè để cùng bắt đầu.");
+    } catch {
+      setShareNotice("Trình duyệt không cho phép sao chép. Hãy chọn và sao chép liên kết bên dưới.");
+    }
+  }
 
   return (
     <div className="db">
@@ -221,6 +302,105 @@ export default function Dashboard({
                   : `Còn ${goal.target - goal.done} phút nữa là đạt mục tiêu.`}
             </p>
           </div>
+        </section>
+
+        <section className="db-feature-grid" aria-label="Tính năng học tập">
+          <article className="db-feature db-review-feature">
+            <span className="db-feature-icon">🧠</span>
+            <div>
+              <p className="db-feature-kicker">ÔN TẬP NGẮT QUÃNG</p>
+              <h2>{dueFlashcards ? `${dueFlashcards} thẻ đang đến hạn` : "Ôn đúng lúc, nhớ lâu hơn"}</h2>
+              <p>
+                {dueFlashcards
+                  ? "Bắt đầu phiên ôn và chọn mức độ nhớ để lên lịch lần tiếp theo."
+                  : "Flashcard mới sẽ được đưa vào lịch ôn ngay sau khi tạo."}
+              </p>
+              <a href="/library" onClick={go("/library")}>
+                {dueFlashcards ? "Ôn thẻ đến hạn" : "Mở thư viện"} <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </article>
+
+          <article className="db-feature db-path-feature">
+            <span className="db-feature-icon">🧭</span>
+            <div className="db-feature-content">
+              <p className="db-feature-kicker">LỘ TRÌNH CÁ NHÂN HÓA</p>
+              <h2>Gợi ý bước học tiếp theo</h2>
+              <p className="db-feature-sub">Dựa trên flashcard, quiz và thời gian học của bạn.</p>
+              <ol className="db-path-list">
+                {learningPath.map((step, index) => (
+                  <li key={`${step.href}-${step.title}`}>
+                    <span>{index + 1}</span>
+                    <a href={step.href} onClick={go(step.href)}>
+                      <strong>{step.title}</strong>
+                      <small>{step.detail}</small>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </article>
+
+          <article className="db-feature db-friends-feature">
+            <span className="db-feature-icon">👥</span>
+            <div className="db-feature-content">
+              <p className="db-feature-kicker">HỌC CÙNG BẠN BÈ</p>
+              {incomingChallenge ? (
+                <>
+                  <h2>Bạn được rủ học cùng!</h2>
+                  <p>
+                    Chủ đề: <strong>{incomingChallenge.topic}</strong> · {incomingChallenge.minutes} phút
+                  </p>
+                  {challengeSeconds > 0 ? (
+                    <p className="db-challenge-timer" role="timer">
+                      Còn {Math.floor(challengeSeconds / 60)}:
+                      {String(challengeSeconds % 60).padStart(2, "0")}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      className="db-feature-button"
+                      onClick={() => setChallengeSeconds(incomingChallenge.minutes * 60)}
+                    >
+                      Bắt đầu thử thách
+                    </button>
+                  )}
+                  <small className="db-feature-sub">
+                    Đây là mục tiêu học cá nhân được chia sẻ qua liên kết, chưa đồng bộ tiến độ trực tiếp.
+                  </small>
+                </>
+              ) : (
+                <>
+                  <h2>Rủ bạn cùng học 15 phút</h2>
+                  <p>Tạo thử thách theo chủ đề của bạn rồi gửi liên kết cho bạn bè.</p>
+                  <label className="db-challenge-label">
+                    Chủ đề học
+                    <input
+                      value={challengeTopic}
+                      maxLength={80}
+                      onChange={(event) => setChallengeTopic(event.target.value)}
+                      placeholder="Ví dụ: Sinh học tế bào"
+                    />
+                  </label>
+                  <button type="button" className="db-feature-button" onClick={shareStudyChallenge}>
+                    Chia sẻ thử thách
+                  </button>
+                  {challengeLink && (
+                    <div className="db-challenge-link">
+                      <input
+                        aria-label="Liên kết thử thách học tập"
+                        readOnly
+                        value={challengeLink}
+                        onFocus={(event) => event.target.select()}
+                      />
+                      <button type="button" onClick={copyStudyChallenge}>Sao chép</button>
+                    </div>
+                  )}
+                  {shareNotice && <p className="db-share-notice" role="status">{shareNotice}</p>}
+                </>
+              )}
+            </div>
+          </article>
         </section>
 
         {/* Lối tắt */}
@@ -452,6 +632,44 @@ const CSS = `
 .db-goal-note { margin: 14px 0 0; color: #aab3d6; font-size: 14px; line-height: 1.5; }
 
 /* Lối tắt */
+.db-feature-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.db-feature {
+  display:flex; align-items:flex-start; gap:15px; min-width:0; padding:22px;
+  border:1px solid rgba(255,255,255,.1); border-radius:18px;
+  background:linear-gradient(145deg,rgba(129,140,248,.12),rgba(255,255,255,.035));
+}
+.db-feature-icon {
+  flex:0 0 42px; width:42px; height:42px; display:grid; place-items:center;
+  border-radius:13px; background:rgba(129,140,248,.16); font-size:21px;
+}
+.db-feature-content { flex:1; min-width:0; }
+.db-feature-kicker { margin:0 0 7px; color:#a5b4fc; font-size:10px; font-weight:750; letter-spacing:.12em; }
+.db-feature h2 { margin:0; font-size:17px; line-height:1.4; }
+.db-feature p { margin:7px 0 12px; color:#aab3d6; font-size:13px; line-height:1.55; }
+.db-feature a { color:#c7d2fe; font-size:13px; font-weight:700; text-decoration:none; }
+.db-feature a:hover { color:#fff; }
+.db-feature-sub { display:block; margin-top:10px; color:#8792b7; font-size:11px; line-height:1.5; }
+.db-path-list { display:grid; gap:10px; margin:15px 0 0; padding:0; list-style:none; }
+.db-path-list li { display:flex; align-items:flex-start; gap:10px; }
+.db-path-list li>span { flex:0 0 22px; width:22px; height:22px; display:grid; place-items:center; border-radius:50%; color:#c7d2fe; background:rgba(129,140,248,.2); font-size:11px; font-weight:700; }
+.db-path-list a { display:grid; gap:3px; }
+.db-path-list strong { font-size:12px; }
+.db-path-list small { color:#8792b7; font-size:11px; font-weight:400; line-height:1.4; }
+.db-challenge-label { display:grid; gap:6px; margin:12px 0; color:#c7d2fe; font-size:12px; font-weight:600; }
+.db-challenge-label input,.db-challenge-link input {
+  width:100%; min-width:0; padding:10px 11px; border:1px solid rgba(255,255,255,.13);
+  border-radius:9px; outline:none; color:#fff; background:rgba(8,12,30,.4); font:inherit; font-size:12px;
+}
+.db-challenge-label input:focus,.db-challenge-link input:focus { border-color:#818cf8; }
+.db-feature-button,.db-challenge-link button {
+  padding:9px 12px; border:1px solid rgba(165,180,252,.35); border-radius:10px;
+  color:#fff; background:rgba(129,140,248,.2); font:inherit; font-size:12px; font-weight:700; cursor:pointer;
+}
+.db-feature-button:hover,.db-challenge-link button:hover { background:rgba(129,140,248,.34); }
+.db-challenge-link { display:flex; gap:7px; margin-top:10px; }
+.db-challenge-timer { color:#f9a8d4!important; font-size:24px!important; font-weight:800; font-variant-numeric:tabular-nums; }
+.db-share-notice { margin-bottom:0!important; color:#c7d2fe!important; }
+.db-friends-feature { grid-column:1/-1; }
 .db-shortcuts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 .db-short {
   position: relative;
@@ -500,6 +718,8 @@ const CSS = `
 @media (max-width: 960px) {
   .db-stats, .db-shortcuts { grid-template-columns: repeat(2, 1fr); }
   .db-row { grid-template-columns: 1fr; }
+  .db-feature-grid { grid-template-columns:1fr; }
+  .db-friends-feature { grid-column:auto; }
 }
 @media (max-width: 560px) {
   .db-user-name { display: none; }
@@ -507,6 +727,7 @@ const CSS = `
   .db-library-link span { display: none; }
   .db-hero { flex-direction: column; align-items: flex-start; padding: 22px; }
   .db-shortcuts { grid-template-columns: 1fr; }
+  .db-feature { padding:17px; }
   .db-stats { gap: 12px; }
   .db-stat { padding: 16px; }
   .db-stat-value { font-size: 24px; }

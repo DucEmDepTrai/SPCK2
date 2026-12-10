@@ -125,6 +125,7 @@ export const MAX_STUDY_TOTAL_TEXT_CHARS = 2_000_000;
 // Bản nháp và văn bản tài liệu có bản sao IndexedDB cục bộ.
 const DRAFT_DB_NAME = "study-ai-drafts";
 const DRAFT_STORE_NAME = "drafts";
+const draftSaveQueues = new Map();
 
 function openDraftDatabase() {
   return new Promise((resolve, reject) => {
@@ -161,27 +162,37 @@ export async function loadStudyDraft(uid, page) {
 }
 
 export async function saveStudyDraft(uid, page, draft) {
-  const db = await openDraftDatabase();
+  const key = `${uid}:${page}`;
   const savedDraft = {
     ...draft,
     updatedAt: Number.isFinite(draft.updatedAt) ? draft.updatedAt : Date.now(),
   };
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(DRAFT_STORE_NAME, "readwrite");
-    transaction.objectStore(DRAFT_STORE_NAME).put(savedDraft, `${uid}:${page}`);
-    transaction.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      db.close();
-      reject(transaction.error);
-    };
-    transaction.onabort = () => {
-      db.close();
-      reject(transaction.error || new Error("Không lưu được bản nháp trên thiết bị."));
-    };
+  const previousSave = draftSaveQueues.get(key) || Promise.resolve();
+  const save = previousSave.catch(() => undefined).then(async () => {
+    const db = await openDraftDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(DRAFT_STORE_NAME, "readwrite");
+      transaction.objectStore(DRAFT_STORE_NAME).put(savedDraft, key);
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error);
+      };
+      transaction.onabort = () => {
+        db.close();
+        reject(transaction.error || new Error("Không lưu được bản nháp trên thiết bị."));
+      };
+    });
   });
+  draftSaveQueues.set(key, save);
+  try {
+    await save;
+  } finally {
+    if (draftSaveQueues.get(key) === save) draftSaveQueues.delete(key);
+  }
 }
 
 export async function loadChatHistory(uid) {

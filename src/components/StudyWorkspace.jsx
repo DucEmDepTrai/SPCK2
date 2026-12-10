@@ -77,7 +77,9 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const [reviewedCards, setReviewedCards] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftStatus, setDraftStatus] = useState("Đang tải bản nháp…");
   const draftRef = useRef({ text, documents, title });
+  const localSaveRevisionRef = useRef(0);
   const skipInitialDraftSaveRef = useRef(false);
   const cloudSaveTimerRef = useRef(null);
   const draftKeyRef = useRef(`${user.uid}:${page}`);
@@ -93,6 +95,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
     if (draftKeyRef.current !== draftKey) {
       draftKeyRef.current = draftKey;
       setDraftLoaded(false);
+      setDraftStatus("Đang tải bản nháp…");
     }
     skipInitialDraftSaveRef.current = true;
     Promise.allSettled([
@@ -137,11 +140,13 @@ export default function StudyWorkspace({ page, user, onBack }) {
         }
       }
       if (warnings.length) setError(warnings.join(" "));
+      setDraftStatus(draft ? "Đã khôi phục bản nháp." : "Chưa có bản nháp cũ; nội dung mới sẽ tự lưu.");
       skipInitialDraftSaveRef.current = true;
       setDraftLoaded(true);
     }).catch((err) => {
       if (active) {
         setError(messageOf(err));
+        setDraftStatus("Không tải được bản nháp.");
         skipInitialDraftSaveRef.current = true;
         setDraftLoaded(true);
       }
@@ -160,9 +165,19 @@ export default function StudyWorkspace({ page, user, onBack }) {
     }
     const draft = { text, documents, title, updatedAt: Date.now() };
     draftRef.current = draft;
-    saveStudyDraft(user.uid, page, draft).catch((err) => {
-      setError(messageOf(err));
-    });
+    const revision = ++localSaveRevisionRef.current;
+    setDraftStatus("Đang lưu bản nháp trên thiết bị…");
+    saveStudyDraft(user.uid, page, draft).then(
+      () => {
+        if (revision === localSaveRevisionRef.current) setDraftStatus("Đã lưu bản nháp trên thiết bị.");
+      },
+      (err) => {
+        if (revision === localSaveRevisionRef.current) {
+          setDraftStatus("Không lưu được bản nháp trên thiết bị.");
+          setError(messageOf(err));
+        }
+      },
+    );
     if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
     cloudSaveTimerRef.current = window.setTimeout(() => {
       saveCloudStudyDraft(user.uid, page, draft).catch((err) => {
@@ -285,6 +300,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
         setTitle(nextTitle);
         try {
           await saveStudyDraft(user.uid, page, nextDraft);
+          setDraftStatus("Đã lưu bản nháp trên thiết bị.");
         } catch (err) {
           failures.push(`Chưa lưu được tài liệu vào thiết bị: ${messageOf(err)}`);
         }
@@ -306,6 +322,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
     setUploading(true);
     try {
       await saveStudyDraft(user.uid, page, nextDraft);
+      setDraftStatus("Đã lưu bản nháp trên thiết bị.");
       setError("");
     } catch (err) {
       setError(`Đã gỡ tài liệu trong phiên này nhưng chưa lưu thay đổi: ${messageOf(err)}`);
@@ -445,6 +462,8 @@ export default function StudyWorkspace({ page, user, onBack }) {
               deckId,
               deckOrder: index,
               reviewCount: 0,
+              reviewIntervalDays: 0,
+              nextReviewAt: Date.now(),
             })),
             { icon: "🗂️", text: `Tạo ${cards.length} flashcard từ "${label}"` },
           );
@@ -606,6 +625,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
         <p className="sw-eyebrow">{icon} HỌC CÙNG AI</p>
         <h1>{heading}</h1>
         <p className="sw-intro">Văn bản trích xuất và bản nháp được đồng bộ theo tài khoản; tệp gốc không được tải lên.</p>
+        <p className="sw-draft-status" role="status">{draftStatus}</p>
         {error && <p className="sw-error" role="alert">{error}</p>}
 
         {page === "chat" ? (
@@ -960,5 +980,6 @@ const CSS = `
 .sw-chat-image-preview span { overflow:hidden; color:#cbd2ef; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .sw-chat-image-preview button { position:absolute; top:4px; right:4px; min-width:22px; min-height:22px; padding:0; }
 .sw-chat-image-hint { color:#8994b8; font-size:11px; }
+.sw-draft-status { margin:-17px 0 22px; color:#8792b7; font-size:12px; }
 @media(max-width:600px) { .sw-chat-form { grid-template-columns:1fr; }.sw-chat-form-actions { justify-content:space-between; } }
 `;

@@ -12,7 +12,6 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
@@ -74,6 +73,9 @@ function makeDashboardData(data) {
   const dayMap = new Map((data.studyDays || []).map((item) => [item.id, item.minutes || 0]));
   const weekly = days.map((day) => dayMap.get(day.key) || 0);
   const todayKey = dayKey(new Date());
+  const dueFlashcards = (data.flashcards || []).filter(
+    (card) => !Number.isFinite(card.nextReviewAt) || card.nextReviewAt <= Date.now(),
+  );
   const quizzes = data.quizzes || [];
   const completedQuizzes = quizzes.filter(
     (item) => Number.isFinite(item.score) && Number.isFinite(item.total) && item.total > 0,
@@ -85,6 +87,54 @@ function makeDashboardData(data) {
     streak += 1;
     today.setDate(today.getDate() - 1);
   }
+
+  const averageScore = completedQuizzes.length
+    ? completedQuizzes.reduce((sum, item) => sum + item.score / item.total, 0) /
+      completedQuizzes.length
+    : null;
+  const learningPath = [
+    dueFlashcards.length
+      ? {
+          title: `Ôn ${dueFlashcards.length} flashcard đến hạn`,
+          detail: "Ôn lại đúng lúc giúp bạn nhớ kiến thức lâu hơn.",
+          href: "/library",
+        }
+      : data.flashcards?.length
+        ? {
+            title: "Xem lại bộ flashcard của bạn",
+            detail: "Ôn chủ động trước khi kiến thức bắt đầu phai.",
+            href: "/library",
+          }
+        : {
+            title: "Tạo bộ flashcard đầu tiên",
+            detail: "Biến tài liệu đang học thành câu hỏi ngắn để ghi nhớ.",
+            href: "/flashcards",
+          },
+    averageScore !== null && averageScore < 0.7
+      ? {
+          title: "Luyện thêm một bài quiz",
+          detail: "Điểm quiz gần đây cho thấy bạn nên củng cố thêm kiến thức.",
+          href: "/quiz",
+        }
+      : data.summaries?.length
+        ? {
+            title: "Tóm tắt một chủ đề mới",
+            detail: "Rút gọn tài liệu để xác định các ý chính.",
+            href: "/summary",
+          }
+        : {
+            title: "Lưu ghi chú tóm tắt đầu tiên",
+            detail: "Tạo một bản tóm tắt để quay lại xem bất cứ lúc nào.",
+            href: "/summary",
+          },
+    {
+      title: "Hỏi gia sư AI điều bạn còn vướng",
+      detail: dayMap.get(todayKey)
+        ? `Bạn đã học ${dayMap.get(todayKey)} phút hôm nay. Dành ít phút để hỏi sâu hơn nhé.`
+        : "Bắt đầu một phiên học ngắn để duy trì nhịp học mỗi ngày.",
+      href: "/chat",
+    },
+  ];
 
   return {
     stats: [
@@ -123,6 +173,8 @@ function makeDashboardData(data) {
     weekly,
     dayLabels: days.map((day) => day.label),
     goal: { done: dayMap.get(todayKey) || 0, target: 120 },
+    dueFlashcards: dueFlashcards.length,
+    learningPath,
     activities: (data.activities || []).map((activity) => ({
       icon: activity.icon,
       text: activity.text,
@@ -172,8 +224,32 @@ export async function updateQuizResult(uid, id, score, total, activity) {
   await batch.commit();
 }
 
-export async function reviewFlashcard(uid, id) {
-  await updateDoc(doc(db, "users", uid, "flashcards", id), { reviewCount: increment(1) });
+export async function reviewFlashcard(uid, id, rating = "good") {
+  const intervals = {
+    again: () => 10 / (24 * 60),
+    hard: (previous) => Math.max(1, Math.ceil(previous * 1.5)),
+    good: (previous) => (previous ? Math.max(2, previous * 2) : 1),
+    easy: (previous) => (previous ? Math.ceil(previous * 3) : 3),
+  };
+  const getInterval = intervals[rating];
+  if (!getInterval) throw new Error("Mức đánh giá flashcard không hợp lệ.");
+
+  const cardRef = doc(db, "users", uid, "flashcards", id);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(cardRef);
+    if (!snapshot.exists()) throw new Error("Flashcard không còn tồn tại.");
+    const previousInterval = Number.isFinite(snapshot.data().reviewIntervalDays)
+      ? snapshot.data().reviewIntervalDays
+      : 0;
+    const reviewIntervalDays = getInterval(previousInterval);
+    const now = Date.now();
+    transaction.update(cardRef, {
+      reviewCount: increment(1),
+      reviewIntervalDays,
+      nextReviewAt: now + reviewIntervalDays * 24 * 60 * 60 * 1000,
+      lastReviewedAt: now,
+    });
+  });
 }
 
 export async function saveChatExchange(uid, question, answer) {

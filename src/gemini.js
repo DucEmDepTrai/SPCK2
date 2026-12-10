@@ -7,8 +7,8 @@ import {
 } from "./knowledge";
 
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-// Đặt VITE_GEMINI_MODEL trong .env nếu tên model của bạn khác (cần restart npm run dev).
-const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-4-hydrogen";
+// Ưu tiên Flash cho độ trễ thấp; có thể chọn model khác qua VITE_GEMINI_MODEL.
+const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-3.8-flash";
 const summaryModel = "gemini-3.8-flash";
 const studyFallbackModel = "gemini-3.6-flash";
 
@@ -116,7 +116,7 @@ async function mapSourceBatches(
   return mapWithConcurrency(batches, SUMMARY_MAP_CONCURRENCY, async (batch, index) => {
     const content = await generateText(instruction, batch, {
       modelName,
-      thinking: "high",
+      thinking: "medium",
       generationConfig: { maxOutputTokens: outputTokens, temperature: 0.2 },
     });
     assertMappedSourcesAreCited(content, batch);
@@ -488,7 +488,7 @@ export async function summarizeDocument(source) {
     evidence,
     {
       modelName: summaryModel,
-      thinking: "high",
+      thinking: "medium",
       generationConfig: { maxOutputTokens: 8192, temperature: 0.2 },
     },
   );
@@ -575,7 +575,7 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
       evidence,
         {
           modelName: summaryModel,
-          thinking: "high",
+          thinking: "medium",
           generationConfig: {
             responseMimeType: "application/json",
             maxOutputTokens: Math.min(10000, Math.max(2500, count * 450)),
