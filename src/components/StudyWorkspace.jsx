@@ -43,6 +43,16 @@ const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_CHAT_IMAGES_TOTAL_BYTES = 10 * 1024 * 1024;
 
 function messageOf(error) {
+  if (
+    error?.code === "permission-denied" ||
+    error?.code === "firestore/permission-denied" ||
+    /permission denied on the service/i.test(error?.message || "")
+  ) {
+    return (
+      "Firebase từ chối đồng bộ. Kiểm tra Firestore Rules đã publish ở đúng project và App Check " +
+      "nếu đang bật bắt buộc; bản nháp cục bộ vẫn được giữ."
+    );
+  }
   return error?.message || "Có lỗi xảy ra. Vui lòng thử lại.";
 }
 

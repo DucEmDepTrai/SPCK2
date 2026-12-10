@@ -6,7 +6,7 @@ import Login from "./components/WelcomePage/login";
 import Dashboard from "./components/Dashboard/dashboard";
 import StudyWorkspace from "./components/StudyWorkspace";
 import StudyLibrary from "./components/StudyLibrary";
-import { subscribeDashboard } from "./db";
+import { saveDailyGoal, subscribeDashboard } from "./db";
 import { auth, loginWithGoogle, loginWithEmail, registerWithEmail, logout } from "./firebase";
 
 // Chọn nội dung sau đăng nhập và đăng ký lắng nghe dữ liệu Dashboard.
@@ -44,10 +44,12 @@ function AuthenticatedApp({ user, page, setPage }) {
       activities={dashboardData?.activities}
       streak={dashboardData?.streak}
       dueFlashcards={dashboardData?.dueFlashcards}
+      nextReviewAt={dashboardData?.nextReviewAt}
       learningPath={dashboardData?.learningPath}
       loading={!dashboardData && !dashboardError}
       error={dashboardError}
       onNavigate={(href) => setPage(href.replace("/", "") || "dashboard")}
+      onUpdateGoal={(minutes) => saveDailyGoal(user.uid, minutes)}
       onLogout={() => logout().catch((error) => setDashboardError(error.message || "Không thể đăng xuất."))}
     />
   );

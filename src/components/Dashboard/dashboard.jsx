@@ -69,6 +69,16 @@ function initials(name = "") {
   return name.split(" ").filter(Boolean).slice(-2).map((w) => w[0]).join("").toUpperCase() || "U";
 }
 
+function formatReviewTime(value) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
 function getStudyChallenge() {
   const value = new URLSearchParams(window.location.search).get("studyChallenge");
   if (!value) return null;
@@ -98,11 +108,13 @@ export default function Dashboard({
   activities = [],
   streak = 0,
   dueFlashcards = 0,
+  nextReviewAt = null,
   learningPath = [],
   loading = false,
   error = "",
   onLogout,
   onNavigate,
+  onUpdateGoal,
 }) {
   // Tính dữ liệu trình bày từ props; dữ liệu gốc được tải và tổng hợp trong db.js.
   const go = (href) => (e) => {
@@ -126,6 +138,10 @@ export default function Dashboard({
   const [challengeLink, setChallengeLink] = useState("");
   const [incomingChallenge] = useState(getStudyChallenge);
   const [challengeSeconds, setChallengeSeconds] = useState(0);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalInput, setGoalInput] = useState(String(goal.target));
+  const [goalSaving, setGoalSaving] = useState(false);
+  const [goalSaveError, setGoalSaveError] = useState("");
   const challengeRunning = challengeSeconds > 0;
 
   useEffect(() => {
@@ -176,6 +192,26 @@ export default function Dashboard({
       setShareNotice("Đã sao chép liên kết. Gửi cho bạn bè để cùng bắt đầu.");
     } catch {
       setShareNotice("Trình duyệt không cho phép sao chép. Hãy chọn và sao chép liên kết bên dưới.");
+    }
+  }
+
+  async function saveGoal(event) {
+    event.preventDefault();
+    const target = Number(goalInput);
+    if (!Number.isInteger(target) || target < 5 || target > 600) {
+      setGoalSaveError("Nhập mục tiêu từ 5 đến 600 phút mỗi ngày.");
+      return;
+    }
+
+    setGoalSaving(true);
+    setGoalSaveError("");
+    try {
+      await onUpdateGoal(target);
+      setEditingGoal(false);
+    } catch (saveError) {
+      setGoalSaveError(saveError.message || "Không lưu được mục tiêu học.");
+    } finally {
+      setGoalSaving(false);
     }
   }
 
@@ -262,7 +298,22 @@ export default function Dashboard({
           </div>
 
           <div className="db-panel db-goal">
-            <h2>Mục tiêu hôm nay</h2>
+            <div className="db-goal-heading">
+              <h2>Mục tiêu hôm nay</h2>
+              {onUpdateGoal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingGoal((current) => !current);
+                    setGoalInput(String(goal.target));
+                    setGoalSaveError("");
+                  }}
+                  aria-expanded={editingGoal}
+                >
+                  {editingGoal ? "Đóng" : "Điều chỉnh"}
+                </button>
+              )}
+            </div>
             <div className="db-ring">
               <svg viewBox="0 0 120 120" width="150" height="150" aria-hidden="true">
                 <defs>
@@ -301,6 +352,31 @@ export default function Dashboard({
                   ? "Bắt đầu học để ghi nhận tiến độ hôm nay."
                   : `Còn ${goal.target - goal.done} phút nữa là đạt mục tiêu.`}
             </p>
+            {editingGoal && (
+                  <form className="db-goal-form" onSubmit={saveGoal}>
+                    <label>
+                      Mục tiêu mỗi ngày (phút)
+                      <input
+                        type="number"
+                        min="5"
+                        max="600"
+                        step="5"
+                        value={goalInput}
+                        onChange={(event) => setGoalInput(event.target.value)}
+                        disabled={goalSaving}
+                      />
+                    </label>
+                    <div>
+                      <button type="submit" disabled={goalSaving}>
+                        {goalSaving ? "Đang lưu…" : "Lưu mục tiêu"}
+                      </button>
+                      <button type="button" disabled={goalSaving} onClick={() => setEditingGoal(false)}>
+                        Hủy
+                      </button>
+                    </div>
+                    {goalSaveError && <p role="alert">{goalSaveError}</p>}
+                  </form>
+            )}
           </div>
         </section>
 
@@ -313,7 +389,9 @@ export default function Dashboard({
               <p>
                 {dueFlashcards
                   ? "Bắt đầu phiên ôn và chọn mức độ nhớ để lên lịch lần tiếp theo."
-                  : "Flashcard mới sẽ được đưa vào lịch ôn ngay sau khi tạo."}
+                  : nextReviewAt
+                    ? `Lượt ôn tiếp theo: ${formatReviewTime(nextReviewAt)}.`
+                    : "Flashcard mới sẽ được đưa vào lịch ôn ngay sau khi tạo."}
               </p>
               <a href="/library" onClick={go("/library")}>
                 {dueFlashcards ? "Ôn thẻ đến hạn" : "Mở thư viện"} <span aria-hidden="true">→</span>
@@ -621,7 +699,13 @@ const CSS = `
 .db-bar-day.is-today { color: #fff; font-weight: 700; }
 
 .db-goal { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.db-goal h2 { align-self: flex-start; }
+.db-goal-heading { align-self:stretch; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.db-goal-heading h2 { align-self:auto; margin:0; }
+.db-goal-heading button,.db-goal-form button {
+  padding:7px 10px; border:1px solid rgba(255,255,255,.14); border-radius:9px;
+  color:#dbe1ff; background:rgba(255,255,255,.06); font:inherit; font-size:11px; cursor:pointer;
+}
+.db-goal-heading button:hover,.db-goal-form button:hover { background:rgba(129,140,248,.2); }
 .db-ring { position: relative; width: 150px; height: 150px; }
 .db-ring-text {
   position: absolute; inset: 0;
@@ -630,6 +714,12 @@ const CSS = `
 .db-ring-text strong { font-size: 32px; }
 .db-ring-text small { color: #aab3d6; font-size: 12.5px; }
 .db-goal-note { margin: 14px 0 0; color: #aab3d6; font-size: 14px; line-height: 1.5; }
+.db-goal-form { align-self:stretch; margin-top:15px; padding:13px; border:1px solid rgba(255,255,255,.1); border-radius:12px; background:rgba(8,12,30,.35); text-align:left; }
+.db-goal-form label { display:grid; gap:7px; color:#c7d2fe; font-size:12px; }
+.db-goal-form input { width:100%; padding:9px 10px; border:1px solid rgba(255,255,255,.15); border-radius:8px; color:#fff; background:rgba(255,255,255,.05); font:inherit; }
+.db-goal-form input:focus { outline:2px solid rgba(129,140,248,.5); border-color:#818cf8; }
+.db-goal-form>div { display:flex; gap:8px; margin-top:10px; }
+.db-goal-form p { margin:9px 0 0; color:#fecaca; font-size:12px; line-height:1.45; }
 
 /* Lối tắt */
 .db-feature-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }

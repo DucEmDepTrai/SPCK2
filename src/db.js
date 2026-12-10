@@ -53,18 +53,33 @@ export function subscribeDashboard(uid, onData, onError) {
     ["activities", query(userCollection(uid, "activities"), orderBy("createdAt", "desc"), limit(5))],
   ];
   const ready = new Set();
+  const notifyWhenReady = () => {
+    if (ready.size === sources.length + 1) onData(makeDashboardData(state));
+  };
   const unsubscribers = sources.map(([key, source]) =>
     onSnapshot(
       source,
       (snapshot) => {
         state[key] = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
         ready.add(key);
-        if (ready.size === sources.length) onData(makeDashboardData(state));
+        notifyWhenReady();
       },
       onError,
     ),
   );
-  return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  const unsubscribeSettings = onSnapshot(
+    doc(db, "users", uid, "settings", "study"),
+    (snapshot) => {
+      state.dailyGoalMinutes = snapshot.data()?.dailyGoalMinutes;
+      ready.add("settings");
+      notifyWhenReady();
+    },
+    onError,
+  );
+  return () => {
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+    unsubscribeSettings();
+  };
 }
 
 function makeDashboardData(data) {
@@ -73,9 +88,13 @@ function makeDashboardData(data) {
   const dayMap = new Map((data.studyDays || []).map((item) => [item.id, item.minutes || 0]));
   const weekly = days.map((day) => dayMap.get(day.key) || 0);
   const todayKey = dayKey(new Date());
+  const now = Date.now();
   const dueFlashcards = (data.flashcards || []).filter(
-    (card) => !Number.isFinite(card.nextReviewAt) || card.nextReviewAt <= Date.now(),
+    (card) => !Number.isFinite(card.nextReviewAt) || card.nextReviewAt <= now,
   );
+  const futureReviewTimes = (data.flashcards || [])
+    .map((card) => card.nextReviewAt)
+    .filter((time) => Number.isFinite(time) && time > now);
   const quizzes = data.quizzes || [];
   const completedQuizzes = quizzes.filter(
     (item) => Number.isFinite(item.score) && Number.isFinite(item.total) && item.total > 0,
@@ -172,8 +191,17 @@ function makeDashboardData(data) {
     ],
     weekly,
     dayLabels: days.map((day) => day.label),
-    goal: { done: dayMap.get(todayKey) || 0, target: 120 },
+    goal: {
+      done: dayMap.get(todayKey) || 0,
+      target:
+        Number.isInteger(data.dailyGoalMinutes) &&
+        data.dailyGoalMinutes >= 5 &&
+        data.dailyGoalMinutes <= 600
+          ? data.dailyGoalMinutes
+          : 120,
+    },
     dueFlashcards: dueFlashcards.length,
+    nextReviewAt: futureReviewTimes.length ? Math.min(...futureReviewTimes) : null,
     learningPath,
     activities: (data.activities || []).map((activity) => ({
       icon: activity.icon,
@@ -235,7 +263,7 @@ export async function reviewFlashcard(uid, id, rating = "good") {
   if (!getInterval) throw new Error("Mức đánh giá flashcard không hợp lệ.");
 
   const cardRef = doc(db, "users", uid, "flashcards", id);
-  await runTransaction(db, async (transaction) => {
+  return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(cardRef);
     if (!snapshot.exists()) throw new Error("Flashcard không còn tồn tại.");
     const previousInterval = Number.isFinite(snapshot.data().reviewIntervalDays)
@@ -249,6 +277,10 @@ export async function reviewFlashcard(uid, id, rating = "good") {
       nextReviewAt: now + reviewIntervalDays * 24 * 60 * 60 * 1000,
       lastReviewedAt: now,
     });
+    return {
+      reviewIntervalDays,
+      nextReviewAt: now + reviewIntervalDays * 24 * 60 * 60 * 1000,
+    };
   });
 }
 
@@ -308,6 +340,17 @@ export async function recordStudyMinute(uid) {
   await setDoc(
     doc(db, "users", uid, "studyDays", key),
     { minutes: increment(1), updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+export async function saveDailyGoal(uid, minutes) {
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) {
+    throw new Error("Mục tiêu học phải từ 5 đến 600 phút mỗi ngày.");
+  }
+  await setDoc(
+    doc(db, "users", uid, "settings", "study"),
+    { dailyGoalMinutes: minutes, updatedAt: serverTimestamp() },
     { merge: true },
   );
 }

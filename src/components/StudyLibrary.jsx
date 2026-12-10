@@ -21,6 +21,16 @@ function reviewTime(card) {
   return 0;
 }
 
+function formatReviewDate(value) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
 // Lọc flashcard theo nội dung tìm kiếm rồi gom chúng thành từng bộ học.
 function groupFlashcards(cards, search) {
   const groups = new Map();
@@ -57,6 +67,7 @@ export default function StudyLibrary({ user, onBack }) {
   const [error, setError] = useState("");
   const [revealed, setRevealed] = useState(() => new Set());
   const [reviewingId, setReviewingId] = useState("");
+  const [reviewNotice, setReviewNotice] = useState("");
   const [now, setNow] = useState(0);
 
   useEffect(() => {
@@ -159,7 +170,13 @@ export default function StudyLibrary({ user, onBack }) {
   async function rateFlashcard(card, rating) {
     setReviewingId(card.id);
     try {
-      await reviewFlashcard(user.uid, card.id, rating);
+      const schedule = await reviewFlashcard(user.uid, card.id, rating);
+      const interval = schedule.reviewIntervalDays < 1
+        ? `${Math.max(1, Math.round(schedule.reviewIntervalDays * 24 * 60))} phút`
+        : `${schedule.reviewIntervalDays} ngày`;
+      setReviewNotice(
+        `Đã lên lịch ôn lại sau ${interval} — ${formatReviewDate(schedule.nextReviewAt)}.`,
+      );
       setRevealed((current) => {
         const next = new Set(current);
         next.delete(card.id);
@@ -229,6 +246,7 @@ export default function StudyLibrary({ user, onBack }) {
               <div>
                 <h2>Ôn tập ngắt quãng</h2>
                 <p>{dueCards.length} thẻ cần ôn · lịch được điều chỉnh theo mức độ nhớ của bạn</p>
+                {reviewNotice && <p className="lib-review-notice" role="status">{reviewNotice}</p>}
               </div>
             </div>
             {dueCards.length ? (
@@ -472,7 +490,7 @@ const CSS = `
 .lib-search { position:relative; flex:0 1 320px; }.lib-search input { width:100%; padding:11px 14px 11px 40px; border:1px solid rgba(255,255,255,.13); border-radius:11px; outline:none; color:#fff; background:rgba(255,255,255,.05); font:inherit; }.lib-search input:focus { border-color:#818cf8; box-shadow:0 0 0 3px rgba(129,140,248,.15); }.lib-search input::placeholder { color:#7f89ad; }.lib-search-icon { position:absolute; left:13px; top:50%; width:18px; height:18px; color:#9ba6cb; transform:translateY(-50%); }.lib-search-icon svg,.lib svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .lib-content { display:grid; gap:30px; }.lib-section-heading { display:flex; align-items:end; justify-content:space-between; margin-bottom:12px; }.lib-section-heading h2 { margin:0; font-size:19px; }.lib-section-heading p { margin:4px 0 0; color:#8792b7; font-size:13px; }
 .lib-groups,.lib-notes { display:grid; gap:10px; }.lib-deck,.lib-note { overflow:hidden; border:1px solid rgba(255,255,255,.1); border-radius:15px; background:rgba(255,255,255,.045); }.lib-deck>summary,.lib-note>summary { display:flex; align-items:center; gap:13px; min-height:66px; padding:12px 16px; cursor:pointer; list-style:none; }.lib-deck>summary::-webkit-details-marker,.lib-note>summary::-webkit-details-marker { display:none; }.lib-deck[open]>summary,.lib-note[open]>summary { border-bottom:1px solid rgba(255,255,255,.08); }.lib-deck-icon,.lib-note-icon { flex:0 0 38px; width:38px; height:38px; display:grid; place-items:center; padding:9px; border-radius:11px; color:#c4b5fd; background:rgba(129,140,248,.15); }.lib-deck-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:650; }.lib-count { color:#9ba6cb; font-size:13px; white-space:nowrap; }.lib-chevron { color:#8792b7; transition:transform .15s; }.lib-deck[open] .lib-chevron,.lib-note[open] .lib-chevron { transform:rotate(180deg); }
-.lib-review-section { padding:20px; border:1px solid rgba(129,140,248,.2); border-radius:16px; background:rgba(129,140,248,.06); }.lib-review-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.lib-review-card { min-width:0; padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-review-card h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-review-prompt { margin:14px 0 8px; color:#aab3d6; font-size:12px; }.lib-review-ratings { display:flex; flex-wrap:wrap; gap:7px; }.lib-review-ratings button { padding:7px 9px; font-size:11px; }.lib-review-ratings button:first-child { color:#fecaca; }.lib-review-ratings button:last-child { color:#bbf7d0; }.lib-card-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px; }.lib-card { padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-card-topline { display:flex; justify-content:space-between; gap:8px; color:#8490b7; font-size:10px; font-weight:700; letter-spacing:.1em; }.lib-concept { overflow:hidden; color:#c4b5fd; text-overflow:ellipsis; white-space:nowrap; letter-spacing:0; }.lib-card h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-reveal { padding:7px 10px!important; color:#c7d2fe!important; font-size:12px!important; }.lib-answer { margin:0 0 12px; padding:12px; border-left:2px solid #818cf8; border-radius:0 8px 8px 0; background:rgba(129,140,248,.08); }.lib-answer strong { color:#c4b5fd; font-size:12px; }.lib-answer p { margin:6px 0; color:#e0e7ff; line-height:1.55; white-space:pre-wrap; }.lib-answer small { color:#8792b7; line-height:1.4; }
+.lib-review-section { padding:20px; border:1px solid rgba(129,140,248,.2); border-radius:16px; background:rgba(129,140,248,.06); }.lib-review-notice { margin:8px 0 0!important; color:#bbf7d0!important; font-size:12px!important; line-height:1.5; }.lib-review-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.lib-review-card { min-width:0; padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-review-card h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-review-prompt { margin:14px 0 8px; color:#aab3d6; font-size:12px; }.lib-review-ratings { display:flex; flex-wrap:wrap; gap:7px; }.lib-review-ratings button { padding:7px 9px; font-size:11px; }.lib-review-ratings button:first-child { color:#fecaca; }.lib-review-ratings button:last-child { color:#bbf7d0; }.lib-card-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px; }.lib-card { padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-card-topline { display:flex; justify-content:space-between; gap:8px; color:#8490b7; font-size:10px; font-weight:700; letter-spacing:.1em; }.lib-concept { overflow:hidden; color:#c4b5fd; text-overflow:ellipsis; white-space:nowrap; letter-spacing:0; }.lib-card h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-reveal { padding:7px 10px!important; color:#c7d2fe!important; font-size:12px!important; }.lib-answer { margin:0 0 12px; padding:12px; border-left:2px solid #818cf8; border-radius:0 8px 8px 0; background:rgba(129,140,248,.08); }.lib-answer strong { color:#c4b5fd; font-size:12px; }.lib-answer p { margin:6px 0; color:#e0e7ff; line-height:1.55; white-space:pre-wrap; }.lib-answer small { color:#8792b7; line-height:1.4; }
 .lib-quiz-content { display:grid; gap:10px; padding:14px; }.lib-quiz-question { padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(8,12,30,.42); }.lib-quiz-question h3 { margin:12px 0; font-size:15px; line-height:1.55; }.lib-quiz-question ol { margin:0 0 12px; padding-left:28px; color:#c7cde3; line-height:1.7; }.lib-quiz-question li { padding:2px 7px; border-radius:6px; }.lib-quiz-question li.is-correct { color:#bbf7d0; background:rgba(34,197,94,.12); font-weight:650; }.lib-quiz-answer,.lib-quiz-explain { margin:8px 0 0; color:#dce1f6; font-size:13px; line-height:1.6; white-space:pre-wrap; }.lib-quiz-answer strong { color:#c4b5fd; }.lib-quiz-explain { color:#aab3d6; }
 .lib-note>summary { align-items:flex-start; }.lib-note-icon { margin-top:1px; color:#f0abfc; background:rgba(192,132,252,.14); }.lib-note-heading { display:grid; flex:1; min-width:0; gap:5px; }.lib-note-heading strong { color:#f3f4ff; font-size:15px; }.lib-note-heading small { color:#8b96ba; font-size:11px; }.lib-note-heading span { overflow:hidden; color:#aab3d6; font-size:13px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }.lib-note-content { padding:18px 22px 22px; color:#dce1f6; line-height:1.75; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:680px) { .lib-main { padding-top:34px; }.lib-toolbar { align-items:stretch; flex-direction:column; }.lib-search { flex-basis:auto; }.lib-card-list,.lib-review-list { grid-template-columns:1fr; }.lib-account { display:none; }.lib-note>summary { padding:12px; } }
