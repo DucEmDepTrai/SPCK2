@@ -5,6 +5,7 @@ import {
   subscribeRecentQuizzes,
   subscribeRecentSummaries,
 } from "../db";
+import SummaryContent from "./SummaryContent";
 
 function savedDate(value) {
   if (!value?.toDate) return "Vừa lưu";
@@ -462,7 +463,9 @@ export default function StudyLibrary({ user, onBack }) {
                           </span>
                           <span className="lib-chevron" aria-hidden="true">⌄</span>
                         </summary>
-                        <div className="lib-note-content">{note.content}</div>
+                        <div className="lib-note-content">
+                          <SummaryContent content={note.content} compact />
+                        </div>
                       </details>
                     ))}
                   </div>

@@ -15,6 +15,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { extractStudyPathSections } from "./studyPath";
 
 // Mọi dữ liệu học tập được phân vùng theo tài khoản: users/{uid}/{collection}.
 const userCollection = (uid, name) => collection(db, "users", uid, name);
@@ -71,6 +72,7 @@ export function subscribeDashboard(uid, onData, onError) {
     doc(db, "users", uid, "settings", "study"),
     (snapshot) => {
       state.dailyGoalMinutes = snapshot.data()?.dailyGoalMinutes;
+      state.learningPathProgress = snapshot.data()?.learningPathProgress;
       ready.add("settings");
       notifyWhenReady();
     },
@@ -111,7 +113,7 @@ function makeDashboardData(data) {
     ? completedQuizzes.reduce((sum, item) => sum + item.score / item.total, 0) /
       completedQuizzes.length
     : null;
-  const learningPath = [
+  const fallbackLearningPath = [
     dueFlashcards.length
       ? {
           title: `Ôn ${dueFlashcards.length} flashcard đến hạn`,
@@ -154,6 +156,25 @@ function makeDashboardData(data) {
       href: "/chat",
     },
   ];
+  const latestSummary = [...(data.summaries || [])].sort((left, right) => {
+    const time = (value) => value?.toMillis?.() || (Number.isFinite(value) ? value : 0);
+    return time(right.createdAt) - time(left.createdAt);
+  })[0];
+  const summaryProgress = data.learningPathProgress;
+  const completedSectionIds =
+    summaryProgress?.summaryId === latestSummary?.id &&
+    Array.isArray(summaryProgress.completedSectionIds)
+      ? new Set(summaryProgress.completedSectionIds)
+      : new Set();
+  const sectionPath = latestSummary
+    ? extractStudyPathSections(latestSummary.content).map((section) => ({
+        ...section,
+        summaryId: latestSummary.id,
+        summaryTitle: latestSummary.title || "Ghi chú tóm tắt gần nhất",
+        completed: completedSectionIds.has(section.id),
+      }))
+    : [];
+  const learningPath = sectionPath.length ? sectionPath : fallbackLearningPath;
 
   return {
     stats: [
@@ -353,6 +374,42 @@ export async function saveDailyGoal(uid, minutes) {
     { dailyGoalMinutes: minutes, updatedAt: serverTimestamp() },
     { merge: true },
   );
+}
+
+export async function setLearningPathStepCompleted(uid, summaryId, sectionId, completed) {
+  if (
+    typeof summaryId !== "string" ||
+    !summaryId.trim() ||
+    typeof sectionId !== "string" ||
+    !/^section-\d+$/.test(sectionId) ||
+    typeof completed !== "boolean"
+  ) {
+    throw new Error("Thông tin bước học không hợp lệ.");
+  }
+
+  const settingsRef = doc(db, "users", uid, "settings", "study");
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(settingsRef);
+    const currentProgress = snapshot.data()?.learningPathProgress;
+    const completedIds =
+      currentProgress?.summaryId === summaryId &&
+      Array.isArray(currentProgress.completedSectionIds)
+        ? new Set(currentProgress.completedSectionIds)
+        : new Set();
+    if (completed) completedIds.add(sectionId);
+    else completedIds.delete(sectionId);
+    transaction.set(
+      settingsRef,
+      {
+        learningPathProgress: {
+          summaryId,
+          completedSectionIds: [...completedIds],
+          updatedAt: serverTimestamp(),
+        },
+      },
+      { merge: true },
+    );
+  });
 }
 
 const STUDY_DRAFT_CHUNK_CHARS = 100_000;

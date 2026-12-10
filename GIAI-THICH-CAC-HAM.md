@@ -24,6 +24,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 ### Dashboard
 
 - [`Dashboard`](src/components/Dashboard/dashboard.jsx#L70) hiển thị thống kê, hoạt động gần đây, mục tiêu và các lối tắt.
+- Lộ trình Dashboard lấy các mục `## Phần n:` từ bản tóm tắt gần nhất; `setLearningPathStepCompleted` lưu trạng thái từng phần theo UID trong Firestore.
 - `greeting` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L57) tạo lời chào theo giờ; `initials` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L66) tạo chữ viết tắt tên người dùng.
 - `go` trong [`dashboard.jsx`](src/components/Dashboard/dashboard.jsx#L84) chuyển thao tác click thành điều hướng nội bộ.
 - Dữ liệu hiển thị được tổng hợp ở `makeDashboardData` trong [`db.js`](src/db.js#L68), không tính trực tiếp trong component.
@@ -32,6 +33,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 - [`StudyWorkspace`](src/components/StudyWorkspace.jsx#L58) là màn hình dùng chung cho bốn chức năng; prop `page` quyết định giao diện và hành động.
 - `addDocuments` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L165) kiểm tra giới hạn tệp, trích xuất văn bản và lưu tài liệu vào bản nháp.
+- `SummaryContent` trong [`SummaryContent.jsx`](src/components/SummaryContent.jsx) trình bày ghi chú theo tiêu đề, phần học, ý chính và câu hỏi; ghi chú cũ dạng văn bản vẫn hiển thị được.
 - `removeDocument` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L236) gỡ tài liệu khỏi phiên học và cập nhật bản nháp.
 - `submitStudyAction` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L327) gọi AI để tóm tắt, tạo flashcard hoặc tạo quiz; các kết quả cần lưu sẽ được ghi vào Firestore.
 - `sendMessage` trong [`StudyWorkspace.jsx`](src/components/StudyWorkspace.jsx#L395) gửi câu hỏi chat, nhận câu trả lời streaming và lưu lịch sử.
@@ -67,6 +69,7 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 - `retrieveRelevantEvidence` trong [`knowledge.js`](src/knowledge.js#L110) chọn các đoạn sát câu hỏi cho chat; `retrieveCoverageEvidence` trong [`knowledge.js`](src/knowledge.js#L135) ưu tiên bao phủ nhiều tài liệu.
 - `splitSourcesIntoBatches` trong [`knowledge.js`](src/knowledge.js#L165) chia nguồn theo giới hạn để xử lý tài liệu lớn; `mapWithConcurrency` trong [`knowledge.js`](src/knowledge.js#L195) chạy số tác vụ song song có giới hạn.
 - [`extractStudyDocument`](src/documents.js#L81) đọc PDF, DOCX, PPTX hoặc TXT và trả văn bản theo cùng một cấu trúc.
+- `extractStudyPathSections` trong [`studyPath.js`](src/studyPath.js) lấy các phần học từ bản tóm tắt gần nhất; Dashboard lưu tiến độ từng phần ở `users/{uid}/settings/study`.
 - `loadStudyDraft` và `saveStudyDraft` trong [`documents.js`](src/documents.js#L143) và [`documents.js`](src/documents.js#L163) đọc/ghi bản nháp cục bộ trong IndexedDB.
 
 ### Chạy AI miễn phí và xử lý quota
@@ -96,6 +99,6 @@ Tài liệu này mô tả luồng hoạt động và các hàm quan trọng củ
 
 ## 5. Cấu hình và ghi chú
 
-- [`package.json`](package.json#L1) khai báo lệnh chạy (`npm run dev`), build (`npm run build`) và lint.
+- [`package.json`](package.json#L1) khai báo lệnh chạy (`npm run dev`), build (`npm run build`), lint và kiểm thử (`npm test`).
 - `App.css` và `index.css` hiện đang rỗng; một số component khai báo CSS trong chính file JSX.
 - Các biến cấu hình có tiền tố `VITE_` được đưa vào mã frontend khi build. Không đặt bí mật server-side trong các biến này; file `.env` không nên đưa lên GitHub.

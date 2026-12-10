@@ -499,11 +499,17 @@ export async function summarizeDocument(source) {
     summaryModel,
   );
   const summary = await generateText(
-    `Tổng hợp toàn bộ nội dung và ghi chú nguồn thành một bản tóm tắt tiếng Việt mạch lạc, đầy đủ. ` +
-      `Gộp ý trùng lặp nhưng giữ các kiến thức quan trọng, điều kiện, số liệu và khác biệt giữa tài liệu. ` +
-      `Dùng tiêu đề, ý chính dạng gạch đầu dòng và mục cần ghi nhớ. Giữ nguyên nhãn trích dẫn nguồn; ` +
-      `không tự thêm hoặc suy diễn thông tin. Trước khi trả lời, tự đối chiếu từng ý với nguồn, sửa hoặc bỏ ` +
-      `chi tiết không được hỗ trợ và đảm bảo trích dẫn mọi tài liệu.`,
+    `Tạo ghi chú học tập tiếng Việt rõ ràng, dễ ôn và không biến thành một khối văn bản dài. ` +
+      `Trả về Markdown thuần, không dùng code fence, theo cấu trúc sau:\n` +
+      `# [Tên chủ đề ngắn]\n` +
+      `## Tổng quan nhanh\n[Một đoạn tối đa 2 câu]\n` +
+      `## Phần 1: [Tên phần]\n- [Ý chính giải thích ngắn gọn]\n- [Ví dụ, công thức hoặc chi tiết quan trọng nếu có]\n` +
+      `## Phần 2: [Tên phần]\n...\n## Từ khóa cần nhớ\n- **[Từ khóa]**: [Giải thích]\n` +
+      `## Câu hỏi tự kiểm tra\n1. [Câu hỏi ngắn]\n## Ghi nhớ cuối cùng\n- [Điều cần nhớ]\n` +
+      `Chia kiến thức thành 3–6 phần theo thứ tự học hợp lý; nếu nguồn chỉ hỗ trợ ít phần hơn, không tự bịa thêm. ` +
+      `Mỗi phần tập trung một ý riêng, gộp ý trùng và giữ chính xác định nghĩa, công thức, điều kiện, số liệu. ` +
+      `Giữ nhãn trích dẫn nguồn nguyên văn bên cạnh ý được trích; mọi ý phải có căn cứ trong tài liệu. ` +
+      `Không thêm kiến thức ngoài nguồn; tự đối chiếu và sửa hoặc bỏ chi tiết chưa được hỗ trợ.`,
     evidence,
     {
       modelName: summaryModel,
@@ -519,8 +525,9 @@ export async function summarizeDocument(source) {
   const verifiedSummary = await generateText(
     `Rà soát bản tóm tắt sau, đối chiếu từng thông tin với tài liệu nguồn. ` +
       `Sửa hoặc bỏ mọi chi tiết không được nguồn hỗ trợ; giữ đúng số liệu, điều kiện, quan hệ nhân quả ` +
-      `và khác biệt giữa các tài liệu. Không thêm kiến thức ngoài nguồn. Giữ các trích dẫn chính xác và ` +
-      `đảm bảo mọi tài liệu đều được trích dẫn. Chỉ trả về bản tóm tắt đã kiểm chứng.\n\n` +
+      `và khác biệt giữa các tài liệu. Không thêm kiến thức ngoài nguồn. Giữ nguyên cấu trúc Markdown, ` +
+      `các tiêu đề "## Phần n:" và nhãn trích dẫn chính xác; đảm bảo mọi tài liệu đều được trích dẫn. ` +
+      `Chỉ trả về bản tóm tắt đã kiểm chứng.\n\n` +
       `BẢN TÓM TẮT CẦN RÀ SOÁT:\n${summary}`,
     evidence,
     {

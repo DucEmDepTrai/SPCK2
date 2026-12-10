@@ -115,6 +115,7 @@ export default function Dashboard({
   onLogout,
   onNavigate,
   onUpdateGoal,
+  onToggleLearningStep,
 }) {
   // Tính dữ liệu trình bày từ props; dữ liệu gốc được tải và tổng hợp trong db.js.
   const go = (href) => (e) => {
@@ -142,7 +143,11 @@ export default function Dashboard({
   const [goalInput, setGoalInput] = useState(String(goal.target));
   const [goalSaving, setGoalSaving] = useState(false);
   const [goalSaveError, setGoalSaveError] = useState("");
+  const [pathSavingId, setPathSavingId] = useState("");
+  const [pathError, setPathError] = useState("");
   const challengeRunning = challengeSeconds > 0;
+  const sectionSteps = learningPath.filter((step) => step.summaryId);
+  const completedSteps = sectionSteps.filter((step) => step.completed).length;
 
   useEffect(() => {
     if (!challengeRunning) return undefined;
@@ -212,6 +217,20 @@ export default function Dashboard({
       setGoalSaveError(saveError.message || "Không lưu được mục tiêu học.");
     } finally {
       setGoalSaving(false);
+    }
+  }
+
+  async function toggleLearningStep(step) {
+    if (!onToggleLearningStep || !step.summaryId) return;
+    const savingId = `${step.summaryId}:${step.id}`;
+    setPathSavingId(savingId);
+    setPathError("");
+    try {
+      await onToggleLearningStep(step.summaryId, step.id, !step.completed);
+    } catch (saveError) {
+      setPathError(saveError.message || "Không lưu được tiến độ lộ trình học.");
+    } finally {
+      setPathSavingId("");
     }
   }
 
@@ -403,19 +422,51 @@ export default function Dashboard({
             <span className="db-feature-icon">🧭</span>
             <div className="db-feature-content">
               <p className="db-feature-kicker">LỘ TRÌNH CÁ NHÂN HÓA</p>
-              <h2>Gợi ý bước học tiếp theo</h2>
-              <p className="db-feature-sub">Dựa trên flashcard, quiz và thời gian học của bạn.</p>
+              <h2>{sectionSteps.length ? "Ôn tập theo từng phần" : "Gợi ý bước học tiếp theo"}</h2>
+              <p className="db-feature-sub">
+                {sectionSteps.length
+                  ? `Từ ghi chú: ${sectionSteps[0].summaryTitle}`
+                  : "Dựa trên flashcard, quiz và thời gian học của bạn."}
+              </p>
+              {sectionSteps.length > 0 && (
+                <p className="db-path-progress" role="status">
+                  Đã ôn {completedSteps}/{sectionSteps.length} phần
+                </p>
+              )}
               <ol className="db-path-list">
                 {learningPath.map((step, index) => (
-                  <li key={`${step.href}-${step.title}`}>
-                    <span>{index + 1}</span>
-                    <a href={step.href} onClick={go(step.href)}>
-                      <strong>{step.title}</strong>
-                      <small>{step.detail}</small>
-                    </a>
+                  <li
+                    key={step.summaryId ? `${step.summaryId}-${step.id}` : `${step.href}-${step.title}`}
+                    className={step.completed ? "db-path-complete" : ""}
+                  >
+                    <span>{step.completed ? "✓" : index + 1}</span>
+                    {step.summaryId ? (
+                      <div className="db-path-step">
+                        <strong>{step.title}</strong>
+                        <small>{step.detail}</small>
+                        <button
+                          type="button"
+                          aria-pressed={Boolean(step.completed)}
+                          disabled={pathSavingId === `${step.summaryId}:${step.id}`}
+                          onClick={() => toggleLearningStep(step)}
+                        >
+                          {pathSavingId === `${step.summaryId}:${step.id}`
+                            ? "Đang lưu…"
+                            : step.completed
+                              ? "Bỏ đánh dấu đã ôn"
+                              : "Đánh dấu đã ôn"}
+                        </button>
+                      </div>
+                    ) : (
+                      <a href={step.href} onClick={go(step.href)}>
+                        <strong>{step.title}</strong>
+                        <small>{step.detail}</small>
+                      </a>
+                    )}
                   </li>
                 ))}
               </ol>
+              {pathError && <p className="db-path-error" role="alert">{pathError}</p>}
             </div>
           </article>
 
@@ -745,6 +796,15 @@ const CSS = `
 .db-path-list a { display:grid; gap:3px; }
 .db-path-list strong { font-size:12px; }
 .db-path-list small { color:#8792b7; font-size:11px; font-weight:400; line-height:1.4; }
+.db-path-progress { margin:0 0 10px!important; color:#c4b5fd!important; font-size:12px!important; font-weight:700; }
+.db-path-complete>span { color:#bbf7d0!important; background:rgba(52,211,153,.18)!important; }
+.db-path-step { display:grid; flex:1; gap:5px; min-width:0; }
+.db-path-step strong { font-size:12px; line-height:1.45; }
+.db-path-step small { color:#8792b7; font-size:11px; font-weight:400; line-height:1.45; }
+.db-path-step button { justify-self:start; margin-top:3px; padding:5px 8px; border:1px solid rgba(165,180,252,.2); border-radius:8px; color:#c7d2fe; background:rgba(129,140,248,.1); font:inherit; font-size:10px; font-weight:700; cursor:pointer; }
+.db-path-step button:hover:not(:disabled) { background:rgba(129,140,248,.22); }
+.db-path-step button:disabled { opacity:.55; cursor:wait; }
+.db-path-error { color:#fecaca!important; font-size:11px!important; }
 .db-challenge-label { display:grid; gap:6px; margin:12px 0; color:#c7d2fe; font-size:12px; font-weight:600; }
 .db-challenge-label input,.db-challenge-link input {
   width:100%; min-width:0; padding:10px 11px; border:1px solid rgba(255,255,255,.13);

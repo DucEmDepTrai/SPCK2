@@ -29,6 +29,7 @@ import {
   saveStudyDraft,
 } from "../documents";
 import { mapWithConcurrency, sourceTextLength } from "../knowledge";
+import SummaryContent from "./SummaryContent";
 
 const TITLES = {
   chat: ["AI Chat gia sư", "💬"],
@@ -441,13 +442,18 @@ export default function StudyWorkspace({ page, user, onBack }) {
       ];
       if (action === "summary") {
         const summary = await summarizeDocument(source);
-        setResult({ type: "summary", content: summary });
+        setResult({ type: "summary", title: label, content: summary });
         try {
-          await saveStudyItem(
+          const summaryId = await saveStudyItem(
             user.uid,
             "summaries",
             { title: label, content: summary },
             { icon: "📄", text: `Tóm tắt tài liệu "${label}"` },
+          );
+          setResult((current) =>
+            current?.type === "summary" && current.content === summary
+              ? { ...current, id: summaryId }
+              : current,
           );
         } catch (saveError) {
           setError(`Đã tạo bản tóm tắt nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
@@ -754,8 +760,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
           </section>
         ) : result?.type === "summary" ? (
           <section className="sw-card">
-            <h2>Kết quả tóm tắt</h2>
-            <div className="sw-result">{result.content}</div>
+            <SummaryContent content={result.content} />
             <button type="button" className="sw-secondary" onClick={() => setResult(null)}>Tạo tóm tắt khác</button>
           </section>
         ) : result?.type === "flashcards" ? (
@@ -945,7 +950,17 @@ export default function StudyWorkspace({ page, user, onBack }) {
                   {recentSummaries.map((summary) => (
                     <li key={summary.id}>
                       <span>{summary.title}</span>
-                      <button type="button" onClick={() => setResult({ type: "summary", content: summary.content })}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setResult({
+                            type: "summary",
+                            id: summary.id,
+                            title: summary.title,
+                            content: summary.content,
+                          })
+                        }
+                      >
                         Xem lại
                       </button>
                     </li>
