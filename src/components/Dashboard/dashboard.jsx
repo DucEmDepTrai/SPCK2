@@ -128,6 +128,7 @@ export default function Dashboard({
 
   const displayName = user.displayName || user.name || user.email || "Bạn";
   const firstName = displayName.split(" ").filter(Boolean).slice(-1)[0] || displayName;
+  const unavailable = !loading && Boolean(error);
   const hasStartedLearning =
     activities.length > 0 || stats.some(({ value }) => !["0", "0 phút", "—"].includes(value));
   const isNewLearner = !loading && !unavailable && !hasStartedLearning;
@@ -135,7 +136,6 @@ export default function Dashboard({
   const max = Math.max(...weekly, 1);
   const todayIdx = weekly.length - 1;
   const pct = goal.target > 0 ? Math.min(100, Math.round((goal.done / goal.target) * 100)) : 0;
-  const unavailable = !loading && Boolean(error);
   const R = 46;
   const C = 2 * Math.PI * R;
   const [challengeTopic, setChallengeTopic] = useState("");
