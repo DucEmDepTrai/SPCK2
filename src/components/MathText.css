@@ -1,0 +1,56 @@
+.math-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.math-text p {
+  margin: 5px 0;
+  line-height: 1.65;
+}
+
+.math-text p:first-child {
+  margin-top: 0;
+}
+
+.math-text p:last-child {
+  margin-bottom: 0;
+}
+
+.math-text ul,
+.math-text ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+.math-text strong {
+  color: #e0e7ff;
+}
+
+.math-text table {
+  width: max-content;
+  max-width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+}
+
+.math-text th,
+.math-text td {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.math-text .katex {
+  color: #fff;
+  font-size: 1.08em;
+}
+
+.math-text .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.math-text-inline {
+  display: inline;
+}

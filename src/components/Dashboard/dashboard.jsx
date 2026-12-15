@@ -248,26 +248,28 @@ export default function Dashboard({
 
       {/* Thanh trên cùng */}
       <header className="db-top">
-        <div className="db-logo">
-          Study<span>AI</span>
-        </div>
-        <a
-          href="/library"
-          className="db-library-link"
-          onClick={go("/library")}
-          aria-label="Mở thư viện học tập"
-        >
-          <DashboardIcon name="library" />
-          <span>Thư viện</span>
-        </a>
-        <div className="db-user">
-          <span className="db-avatar">{initials(displayName)}</span>
-          <span className="db-user-name">{displayName}</span>
-          {onLogout && (
-            <button type="button" className="db-logout" onClick={onLogout}>
-              Đăng xuất
-            </button>
-          )}
+        <div className="db-top-inner">
+          <a href="/" className="db-logo" onClick={go("/dashboard")} aria-label="StudyAI, tổng quan">
+            Study<span>AI</span>
+          </a>
+          <a
+            href="/library"
+            className="db-library-link"
+            onClick={go("/library")}
+            aria-label="Mở thư viện học tập"
+          >
+            <DashboardIcon name="library" />
+            <span>Thư viện</span>
+          </a>
+          <div className="db-user">
+            <span className="db-avatar">{initials(displayName)}</span>
+            <span className="db-user-name">{displayName}</span>
+            {onLogout && (
+              <button type="button" className="db-logout" onClick={onLogout}>
+                Đăng xuất
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -977,5 +979,527 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) {
   .db::before, .db-fire { animation: none; }
   .db-bar { transition: none; }
+}
+
+.db {
+  --db-panel: #11162a;
+  --db-muted: #a1a8c0;
+  --db-border: rgba(255, 255, 255, 0.09);
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(55, 59, 130, 0.3), transparent 38rem),
+    radial-gradient(ellipse at 95% 85%, rgba(128, 61, 138, 0.12), transparent 34rem),
+    #0a0d1a;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.db-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  max-width: none;
+  padding: 0;
+  border-bottom: 1px solid var(--db-border);
+  background: rgba(10, 13, 26, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.db-top-inner {
+  width: min(1180px, calc(100% - 48px));
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 0 auto;
+}
+
+.db-logo {
+  flex: 0 0 auto;
+  color: #f7f7ff;
+  text-decoration: none;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+.db-logo span {
+  color: #a5b4fc;
+}
+
+.db-library-link {
+  margin-left: auto;
+  padding: 9px 14px;
+  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  color: #e4e6f4;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 13px;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.db-library-link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(165, 180, 252, 0.4);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.db-user {
+  gap: 9px;
+}
+
+.db-avatar {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 3px rgba(165, 180, 252, 0.08);
+}
+
+.db-user-name {
+  max-width: 180px;
+  overflow: hidden;
+  color: #c8cce0;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-logout {
+  min-height: 40px;
+  border-radius: 12px;
+  color: #e4e6f4;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 12px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.db-logout:hover {
+  border-color: rgba(165, 180, 252, 0.4);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.db-main {
+  width: min(1120px, calc(100% - 48px));
+  padding: 34px 0 80px;
+  gap: 26px;
+}
+
+.db-hero {
+  position: relative;
+  overflow: hidden;
+  min-height: 215px;
+  padding: clamp(24px, 4vw, 42px);
+  border: 1px solid rgba(185, 164, 255, 0.18);
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 95% 10%, rgba(206, 100, 203, 0.18), transparent 42%),
+    radial-gradient(ellipse at 5% 110%, rgba(103, 99, 231, 0.22), transparent 50%),
+    linear-gradient(135deg, rgba(29, 34, 69, 0.96), rgba(17, 20, 39, 0.96));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.16);
+}
+
+.db-hello {
+  color: #c5bafa;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.db-hero h1 {
+  max-width: 700px;
+  font-size: clamp(29px, 4.2vw, 43px);
+  letter-spacing: -0.05em;
+}
+
+.db-hero-sub {
+  color: #aeb4ca;
+  font-size: 14px;
+}
+
+.db-streak {
+  min-width: 108px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(10, 13, 26, 0.34);
+}
+
+.db-stats {
+  gap: 14px;
+}
+
+.db-stat,
+.db-panel,
+.db-short,
+.db-feature,
+.db-onboarding {
+  border: 1px solid var(--db-border);
+  border-radius: 17px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.db-stat {
+  min-width: 0;
+  padding: 20px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.db-stat:hover {
+  transform: translateY(-2px);
+  border-color: rgba(165, 180, 252, 0.24);
+}
+
+.db-stat-icon {
+  border-radius: 13px;
+  color: #c5bafa;
+  background: rgba(139, 124, 245, 0.15);
+}
+
+.db-stat-value {
+  font-size: 29px;
+  letter-spacing: -0.045em;
+}
+
+.db-stat-label {
+  color: #e2e3f0;
+  font-size: 13px;
+}
+
+.db-stat-note {
+  color: #939bb5;
+  line-height: 1.5;
+}
+
+.db-stat-note a {
+  color: #c5bafa;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.db-stat-note a:hover {
+  text-decoration: underline;
+}
+
+.db-onboarding {
+  padding: 26px;
+  border-color: rgba(185, 164, 255, 0.17);
+  background:
+    radial-gradient(ellipse at 10% 100%, rgba(103, 99, 231, 0.12), transparent 55%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+}
+
+.db-onboarding h2,
+.db-title,
+.db-panel h2 {
+  color: #f0effa;
+  letter-spacing: -0.025em;
+}
+
+.db-onboarding p:not(.db-feature-kicker) {
+  color: var(--db-muted);
+  line-height: 1.65;
+}
+
+.db-onboarding li > span {
+  color: #e4deff;
+  background: rgba(165, 148, 255, 0.2);
+}
+
+.db-onboarding li a {
+  color: #ecebfa;
+}
+
+.db-title {
+  margin-bottom: 15px;
+  font-size: 19px;
+}
+
+.db-shortcuts {
+  gap: 14px;
+}
+
+.db-short {
+  min-width: 0;
+  padding: 17px;
+  border-radius: 16px;
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.db-short:hover {
+  transform: translateY(-3px);
+  border-color: rgba(165, 180, 252, 0.32);
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.db-short-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--c) 20%, transparent);
+}
+
+.db-short h3 {
+  color: #f0effa;
+  font-size: 14px;
+  letter-spacing: -0.015em;
+}
+
+.db-short p {
+  color: #9da5bd;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-arrow {
+  color: #a5adca;
+}
+
+.db-panel {
+  padding: 24px;
+}
+
+.db-panel h2,
+.db-goal-heading h2 {
+  font-size: 16px;
+}
+
+.db-bars {
+  height: 205px;
+}
+
+.db-bar-track {
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.db-bar {
+  background: linear-gradient(180deg, #a99bff, #6863df);
+}
+
+.db-bar.is-today {
+  background: linear-gradient(180deg, #e6a4e7, #9862dc);
+}
+
+.db-bar-val,
+.db-bar-day {
+  color: #939bb5;
+  font-size: 11px;
+}
+
+.db-bar-day.is-today {
+  color: #e7e5fb;
+}
+
+.db-goal-heading button,
+.db-goal-form button {
+  min-height: 34px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.db-feature-grid {
+  gap: 14px;
+}
+
+.db-feature {
+  padding: 23px;
+  background:
+    radial-gradient(ellipse at 100% 0, rgba(128, 105, 235, 0.1), transparent 55%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.db-feature:hover {
+  transform: translateY(-2px);
+  border-color: rgba(165, 180, 252, 0.22);
+}
+
+.db-feature-icon {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(139, 124, 245, 0.14);
+}
+
+.db-feature h2 {
+  color: #f1effb;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.db-feature p {
+  color: #a1a8c0;
+}
+
+.db-feature a,
+.db-text-link {
+  color: #c7bdff;
+}
+
+.db-challenge-label,
+.db-room-durations label {
+  color: #d3d5e8;
+}
+
+.db-challenge-label input,
+.db-challenge-link input,
+.db-room-durations input {
+  border-color: rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(8, 12, 30, 0.38);
+}
+
+.db-feature-button,
+.db-challenge-link button {
+  min-height: 40px;
+  border-color: rgba(165, 180, 252, 0.3);
+  border-radius: 11px;
+  background: linear-gradient(120deg, rgba(100, 104, 243, 0.55), rgba(155, 92, 246, 0.48));
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.db-feature-button:hover:not(:disabled),
+.db-challenge-link button:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.12);
+}
+
+.db-activity li {
+  border-color: rgba(255, 255, 255, 0.075);
+}
+
+.db-act-icon {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(139, 124, 245, 0.11);
+}
+
+.db-error,
+.db-empty {
+  border: 1px solid rgba(165, 180, 252, 0.13);
+  border-radius: 13px;
+}
+
+.db :focus-visible {
+  outline: 3px solid #c4b5fd;
+  outline-offset: 3px;
+}
+
+@media (max-width: 960px) {
+  .db-main {
+    width: min(100% - 40px, 760px);
+    padding-top: 28px;
+  }
+}
+
+@media (max-width: 560px) {
+  .db-top-inner {
+    width: calc(100% - 32px);
+    min-height: 66px;
+    gap: 10px;
+  }
+
+  .db-logo {
+    font-size: 21px;
+  }
+
+  .db-library-link {
+    margin-left: auto;
+  }
+
+  .db-user {
+    gap: 7px;
+  }
+
+  .db-logout {
+    margin-left: 0;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .db-main {
+    width: calc(100% - 32px);
+    padding-top: 20px;
+    gap: 21px;
+  }
+
+  .db-hero {
+    min-height: 0;
+    gap: 16px;
+    padding: 23px 20px;
+    border-radius: 20px;
+  }
+
+  .db-hero h1 {
+    font-size: clamp(26px, 8vw, 35px);
+  }
+
+  .db-hero-sub {
+    max-width: 34ch;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .db-streak {
+    min-width: 0;
+    flex-direction: row;
+    align-self: stretch;
+    justify-content: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+  }
+
+  .db-fire {
+    width: 22px;
+    height: 22px;
+  }
+
+  .db-streak strong {
+    font-size: 19px;
+  }
+
+  .db-streak small {
+    margin-left: auto;
+    font-size: 11px;
+  }
+
+  .db-stat {
+    padding: 15px;
+    border-radius: 15px;
+  }
+
+  .db-stat-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .db-stat-label {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .db-stat-note {
+    font-size: 11px;
+  }
+
+  .db-onboarding {
+    padding: 20px;
+  }
+
+  .db-short {
+    min-height: 78px;
+    padding: 14px;
+  }
+
+  .db-panel {
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .db-feature {
+    padding: 18px;
+    border-radius: 16px;
+  }
 }
 `;

@@ -30,6 +30,7 @@ import {
   saveStudyDraft,
 } from "../documents";
 import { mapWithConcurrency, sourceTextLength } from "../knowledge";
+import MathText from "./MathText";
 import SummaryContent from "./SummaryContent";
 
 const TITLES = {
@@ -84,6 +85,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const [recentSummaries, setRecentSummaries] = useState([]);
   const [chatText, setChatText] = useState("");
   const [chatImages, setChatImages] = useState([]);
+  const [explanationLevel, setExplanationLevel] = useState("normal");
   const [chatBusy, setChatBusy] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState(null);
   const [reviewedCards, setReviewedCards] = useState([]);
@@ -558,11 +560,19 @@ export default function StudyWorkspace({ page, user, onBack }) {
     setChatBusy(true);
     setStreamingMessage({ question: displayPrompt, answer: "" });
     try {
-      const answer = await tutorChat(requestPrompt, messages, [...documents, ...imageSources], (chunk) => {
-        setStreamingMessage((current) =>
-          current ? { ...current, answer: current.answer + chunk } : current,
-        );
-      });
+      const answer = await tutorChat(
+        requestPrompt,
+        messages,
+        [...documents, ...imageSources],
+        (chunk, options = {}) => {
+          setStreamingMessage((current) =>
+            current
+              ? { ...current, answer: options.reset ? chunk : current.answer + chunk }
+              : current,
+          );
+        },
+        { explanationLevel },
+      );
       setStreamingMessage(null);
       setChatImages([]);
       const now = Date.now();
@@ -690,18 +700,20 @@ export default function StudyWorkspace({ page, user, onBack }) {
               {messages.map((message) => (
                 <div key={message.id} className={`sw-message ${message.role === "user" ? "user" : ""}`}>
                   <span>{message.role === "user" ? "Bạn" : "Gia sư AI"}</span>
-                  <p>{message.text}</p>
+                  {message.role === "user"
+                    ? <p className="sw-plain-text">{message.text}</p>
+                    : <MathText>{message.text}</MathText>}
                 </div>
               ))}
               {streamingMessage && (
                 <>
                   <div className="sw-message user">
                     <span>Bạn</span>
-                    <p>{streamingMessage.question}</p>
+                    <p className="sw-plain-text">{streamingMessage.question}</p>
                   </div>
                   <div className="sw-message">
                     <span>Gia sư AI</span>
-                    <p>{streamingMessage.answer || "Gia sư đang suy nghĩ…"}</p>
+                    <MathText>{streamingMessage.answer || "Gia sư đang suy nghĩ…"}</MathText>
                   </div>
                 </>
               )}
@@ -725,6 +737,19 @@ export default function StudyWorkspace({ page, user, onBack }) {
                   ))}
                 </div>
               )}
+              <label className="sw-chat-level">
+                <span>Mức giải thích</span>
+                <select
+                  value={explanationLevel}
+                  onChange={(event) => setExplanationLevel(event.target.value)}
+                  disabled={chatBusy}
+                  aria-label="Chọn mức độ giải thích của gia sư AI"
+                >
+                  <option value="simple">Đơn giản</option>
+                  <option value="normal">Vừa phải</option>
+                  <option value="deep">Chuyên sâu</option>
+                </select>
+              </label>
               <textarea
                 value={chatText}
                 onChange={(event) => setChatText(event.target.value)}
@@ -777,8 +802,10 @@ export default function StudyWorkspace({ page, user, onBack }) {
               {result.cards[result.index].concept && (
                 <small className="sw-concept">{result.cards[result.index].concept}</small>
               )}
-              <strong>{result.flipped ? result.cards[result.index].back : result.cards[result.index].front}</strong>
-              <span>Chạm để lật thẻ</span>
+              <MathText inline className="sw-flashcard-text">
+                {result.flipped ? result.cards[result.index].back : result.cards[result.index].front}
+              </MathText>
+              <span className="sw-flip-hint">Chạm để lật thẻ</span>
               {result.flipped && result.cards[result.index].source && (
                 <small className="sw-citation">Nguồn: {result.cards[result.index].source}</small>
               )}
@@ -831,7 +858,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
             ) : (
               <>
                 <p className="sw-counter">Câu {result.index + 1}/{result.questions.length}</p>
-                <h2>{result.questions[result.index].q}</h2>
+                <h2><MathText inline>{result.questions[result.index].q}</MathText></h2>
                 <div className="sw-options">
                   {result.questions[result.index].options.map((option, index) => (
                     <button
@@ -855,13 +882,15 @@ export default function StudyWorkspace({ page, user, onBack }) {
                         })
                       }
                     >
-                      {String.fromCharCode(65 + index)}. {option}
+                      {String.fromCharCode(65 + index)}. <MathText inline>{option}</MathText>
                     </button>
                   ))}
                 </div>
                 {result.selected !== null && (
                   <>
-                    <p className="sw-explain">💡 {result.questions[result.index].explain || "Hãy ghi nhớ ý chính của câu hỏi này."}</p>
+                    <p className="sw-explain">
+                      💡 <MathText inline>{result.questions[result.index].explain || "Hãy ghi nhớ ý chính của câu hỏi này."}</MathText>
+                    </p>
                     {result.questions[result.index].source && (
                       <p className="sw-citation">Nguồn: {result.questions[result.index].source}</p>
                     )}
@@ -988,15 +1017,24 @@ const CSS = `
 .sw-card { padding:24px; border:1px solid rgba(255,255,255,.12); border-radius:20px; background:rgba(255,255,255,.055); box-shadow:0 20px 60px rgba(0,0,0,.18); }.sw-error { padding:12px 14px; border-radius:10px; color:#fecaca; background:rgba(248,113,113,.14); }.sw-source label { display:grid; gap:8px; margin-bottom:18px; color:#d5daf4; font-size:14px; }
 .sw input:not([type=file]),.sw textarea,.sw select { width:100%; padding:12px 14px; border:1px solid rgba(255,255,255,.14); border-radius:11px; outline:none; background:#101428; color:#fff; font:inherit; }.sw textarea { resize:vertical; line-height:1.55; }.sw input:focus,.sw textarea:focus,.sw select:focus { border-color:#818cf8; box-shadow:0 0 0 3px rgba(129,140,248,.17); }.sw input::placeholder,.sw textarea::placeholder { color:#7580a7; }
 .sw-form-row { display:flex; align-items:end; justify-content:space-between; gap:18px; }.sw-form-row label { min-width:140px; }.sw-form-row .sw-file { flex:1; }.sw-file input { display:block; max-width:100%; margin-top:8px; color:#aab3d6; }.sw-source > button,.sw-finished button { border:0; background:linear-gradient(120deg,#6366f1,#a855f7 65%,#ec4899); }.sw-upload-hint { margin:0 0 16px; color:#8994b8; font-size:12px; }.sw-document-list { list-style:none; margin:0 0 18px; padding:0; }.sw-document-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 10px; border:1px solid rgba(255,255,255,.09); border-radius:9px; color:#cbd2ef; font-size:13px; }.sw-document-list li+li { margin-top:7px; }.sw-document-list li span { overflow-wrap:anywhere; }.sw-document-list button { flex-shrink:0; padding:4px 10px; color:#fca5a5; }
-.sw-chat { display:flex; flex-direction:column; height:min(68vh,680px); min-height:400px; padding:0; overflow:hidden; }.sw-chat-sources { flex-shrink:0; max-height:220px; overflow:auto; padding:16px 18px 0; border-bottom:1px solid rgba(255,255,255,.1); }.sw-chat-sources .sw-file { display:block; color:#d5daf4; font-size:14px; }.sw-chat-sources .sw-upload-hint { margin-top:10px; }.sw-chat-sources .sw-document-list { margin-bottom:14px; }.sw-messages { flex:1; overflow:auto; padding:22px; }.sw-empty,.sw-thinking { color:#9ba6cb; text-align:center; }.sw-message { width:fit-content; max-width:85%; margin:0 0 14px; padding:12px 15px; border:1px solid rgba(255,255,255,.08); border-radius:15px 15px 15px 4px; background:rgba(255,255,255,.07); }.sw-message.user { margin-left:auto; border-radius:15px 15px 4px 15px; background:rgba(99,102,241,.24); }.sw-message span { color:#a5b4fc; font-size:12px; font-weight:700; }.sw-message p { margin:5px 0 0; white-space:pre-wrap; line-height:1.6; }.sw-chat-form { display:flex; align-items:end; gap:12px; padding:14px; border-top:1px solid rgba(255,255,255,.1); }.sw-chat-form textarea { flex:1; }.sw-chat-form button { min-height:46px; }
-.sw-result { margin:18px 0 24px; color:#e1e5fa; white-space:pre-wrap; line-height:1.75; }.sw-secondary { margin-right:10px; }.sw-review { text-align:center; }.sw-counter { color:#aab3d6; }.sw-flashcard { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; min-height:260px; gap:18px; padding:32px!important; background:linear-gradient(140deg,rgba(99,102,241,.25),rgba(168,85,247,.16))!important; }.sw-flashcard small { color:#c4b5fd; letter-spacing:.15em; }.sw-flashcard .sw-concept { letter-spacing:0; color:#a5b4fc; font-size:12px; }.sw-flashcard strong { font-size:clamp(20px,4vw,30px); line-height:1.45; }.sw-flashcard span { color:#aab3d6; font-size:13px; }.sw-citation { display:block; color:#9ba6cb; font-size:12px; line-height:1.45; }.sw-actions { display:flex; justify-content:center; gap:10px; margin-top:20px; }.sw-options { display:grid; gap:10px; margin:22px 0; }.sw-options button { text-align:left; }.sw-options button.correct { border-color:#34d399; background:rgba(16,185,129,.2); }.sw-options button.incorrect { border-color:#f87171; background:rgba(239,68,68,.18); }.sw-explain { color:#cbd5e1; line-height:1.55; }.sw-finished { text-align:center; }.sw-finished>span { font-size:38px; }.sw-finished h2 { margin:8px 0; }.sw-finished strong { display:block; margin:14px; font-size:42px; color:#c4b5fd; }.sw-finished p { color:#aab3d6; }
+.sw-chat { display:flex; flex-direction:column; height:min(68vh,680px); min-height:400px; padding:0; overflow:hidden; }.sw-chat-sources { flex-shrink:0; max-height:220px; overflow:auto; padding:16px 18px 0; border-bottom:1px solid rgba(255,255,255,.1); }.sw-chat-sources .sw-file { display:block; color:#d5daf4; font-size:14px; }.sw-chat-sources .sw-upload-hint { margin-top:10px; }.sw-chat-sources .sw-document-list { margin-bottom:14px; }.sw-messages { flex:1; overflow:auto; padding:22px; }.sw-empty,.sw-thinking { color:#9ba6cb; text-align:center; }.sw-message { width:fit-content; max-width:85%; margin:0 0 14px; padding:12px 15px; border:1px solid rgba(255,255,255,.08); border-radius:15px 15px 15px 4px; background:rgba(255,255,255,.07); }.sw-message.user { margin-left:auto; border-radius:15px 15px 4px 15px; background:rgba(99,102,241,.24); }.sw-message > span { color:#a5b4fc; font-size:12px; font-weight:700; }.sw-message p { margin:5px 0 0; line-height:1.6; }.sw-message .sw-plain-text { white-space:pre-wrap; }.sw-chat-form { display:flex; align-items:end; gap:12px; padding:14px; border-top:1px solid rgba(255,255,255,.1); }.sw-chat-form textarea { flex:1; }.sw-chat-form button { min-height:46px; }
+.sw-result { margin:18px 0 24px; color:#e1e5fa; white-space:pre-wrap; line-height:1.75; }.sw-secondary { margin-right:10px; }.sw-review { text-align:center; }.sw-counter { color:#aab3d6; }.sw-flashcard { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; min-height:260px; gap:18px; padding:32px!important; background:linear-gradient(140deg,rgba(99,102,241,.25),rgba(168,85,247,.16))!important; }.sw-flashcard small { color:#c4b5fd; letter-spacing:.15em; }.sw-flashcard .sw-concept { letter-spacing:0; color:#a5b4fc; font-size:12px; }.sw-flashcard .sw-flashcard-text { color:#f8f9ff; font-size:clamp(20px,4vw,30px); line-height:1.45; }.sw-flashcard .sw-flashcard-text strong { color:#e0e7ff; }.sw-flashcard .sw-flip-hint { color:#aab3d6; font-size:13px; }.sw-citation { display:block; color:#9ba6cb; font-size:12px; line-height:1.45; }.sw-actions { display:flex; justify-content:center; gap:10px; margin-top:20px; }.sw-options { display:grid; gap:10px; margin:22px 0; }.sw-options button { text-align:left; }.sw-options button.correct { border-color:#34d399; background:rgba(16,185,129,.2); }.sw-options button.incorrect { border-color:#f87171; background:rgba(239,68,68,.18); }.sw-explain { color:#cbd5e1; line-height:1.55; }.sw-finished { text-align:center; }.sw-finished>span { font-size:38px; }.sw-finished h2 { margin:8px 0; }.sw-finished strong { display:block; margin:14px; font-size:42px; color:#c4b5fd; }.sw-finished p { color:#aab3d6; }
 .sw-saved { margin-top:18px; }.sw-saved ul { list-style:none; margin:0; padding:0; }.sw-saved li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid rgba(255,255,255,.08); }.sw-saved li span { line-height:1.5; }
 @media(max-width:600px) { .sw-main { padding-top:36px; }.sw-card { padding:18px; }.sw-account { display:none; }.sw-form-row { align-items:stretch; flex-direction:column; }.sw-form-row label { width:100%; }.sw-chat { min-height:360px; }.sw-chat-form { align-items:stretch; flex-direction:column; }.sw-actions { flex-direction:column; }.sw-message { max-width:95%; } }
 @media(prefers-reduced-motion:reduce) { .sw * { scroll-behavior:auto!important; } }
+.sw-message .math-text:not(.math-text-inline) { margin-top:5px; }
+.sw-options .math-text-inline { color:inherit; }
+.sw-explain .math-text-inline { color:inherit; }
 .sw-chat-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px 12px; }
 .sw-chat-form textarea { min-height:46px; }
 .sw-chat-form-actions { display:flex; align-items:center; gap:10px; }
 .sw-chat-form-actions button { min-height:46px; }
+.sw-chat-level { grid-column:1/-1; display:flex; align-items:center; gap:10px; color:#c7d2fe; font-size:12px; font-weight:600; }
+.sw-chat-level select { width:auto; min-width:138px; padding:8px 11px; border:1px solid rgba(255,255,255,.14); border-radius:9px; color:#e7e8f5; background:#101428; font:inherit; }
+.sw-chat-level select:focus { outline:2px solid rgba(129,140,248,.45); border-color:#818cf8; }
+.sw-chat-form textarea { grid-column:1; }
+.sw-chat-form-actions { grid-column:2; }
+.sw-chat-image-hint { grid-column:1/-1; }
 .sw-chat-image-button { position:relative; display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 12px; border:1px solid rgba(255,255,255,.14); border-radius:12px; color:#d5daf4; background:rgba(255,255,255,.06); font-size:13px; font-weight:600; cursor:pointer; }
 .sw-chat-image-button:hover { background:rgba(129,140,248,.2); }
 .sw-chat-image-button input { position:absolute; width:1px; height:1px; opacity:0; }
@@ -1008,5 +1046,5 @@ const CSS = `
 .sw-chat-image-preview button { position:absolute; top:4px; right:4px; min-width:22px; min-height:22px; padding:0; }
 .sw-chat-image-hint { color:#8994b8; font-size:11px; }
 .sw-draft-status { margin:-17px 0 22px; color:#8792b7; font-size:12px; }
-@media(max-width:600px) { .sw-chat-form { grid-template-columns:1fr; }.sw-chat-form-actions { justify-content:space-between; } }
+@media(max-width:600px) { .sw-chat-form { grid-template-columns:1fr; }.sw-chat-form-actions { grid-column:1; justify-content:space-between; }.sw-chat-form textarea,.sw-chat-image-hint { grid-column:1; } }
 `;

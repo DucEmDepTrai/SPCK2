@@ -1,4 +1,5 @@
 import { parseCornellEntries } from "../cornellNotes";
+import MathText from "./MathText";
 import "./SummaryContent.css";
 
 function parseSummary(content) {
@@ -36,47 +37,87 @@ function parseSummary(content) {
   };
 }
 
-function renderInline(text) {
-  return text.split(/(\*\*.+?\*\*)/g).map((part, index) =>
-    part.startsWith("**") && part.endsWith("**")
-      ? <strong key={index}>{part.slice(2, -2)}</strong>
-      : part.replace(/`([^`]+)`/g, "$1"),
-  );
-}
-
 function SummaryLines({ lines }) {
-  return lines.map((line, index) => {
+  const content = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
     const value = line.trim();
-    if (!value) return null;
+    if (!value) {
+      index += 1;
+      continue;
+    }
+
+    const opensDisplayMath = value === "$$" || value === "\\[" || value.startsWith("$$") || value.startsWith("\\[");
+    const closesDisplayMath = value.endsWith("$$") || value.endsWith("\\]");
+    if (opensDisplayMath && (!closesDisplayMath || value === "$$" || value === "\\[")) {
+      const mathLines = [line];
+      index += 1;
+      while (index < lines.length) {
+        mathLines.push(lines[index]);
+        const mathLine = lines[index].trim();
+        index += 1;
+        if (mathLine.endsWith("$$") || mathLine.endsWith("\\]")) break;
+      }
+      content.push(<MathText key={index}>{mathLines.join("\n")}</MathText>);
+      continue;
+    }
+
+    const isTableRow = (candidate) => /^\s*\|.*\|\s*$/.test(candidate);
+    if (
+      isTableRow(line) &&
+      index + 1 < lines.length &&
+      /^\s*\|?\s*:?-{3,}/.test(lines[index + 1])
+    ) {
+      const tableLines = [];
+      while (index < lines.length && isTableRow(lines[index])) {
+        tableLines.push(lines[index]);
+        index += 1;
+      }
+      content.push(<MathText key={index}>{tableLines.join("\n")}</MathText>);
+      continue;
+    }
 
     const subheading = value.match(/^#{3,6}\s+(.+)$/);
-    if (subheading) return <h4 key={index}>{renderInline(subheading[1])}</h4>;
+    if (subheading) {
+      content.push(<h4 key={index}><MathText inline>{subheading[1]}</MathText></h4>);
+      index += 1;
+      continue;
+    }
 
     const bullet = value.match(/^[-*•]\s+(.+)$/);
     if (bullet) {
-      return (
-        <p className="summary-point" key={index}>
+      content.push(
+        <div className="summary-point" key={index}>
           <span aria-hidden="true">✓</span>
-          <span>{renderInline(bullet[1])}</span>
-        </p>
+          <MathText inline>{bullet[1]}</MathText>
+        </div>,
       );
+      index += 1;
+      continue;
     }
 
     const numbered = value.match(/^(\d+)[.)]\s+(.+)$/);
     if (numbered) {
-      return (
-        <p className="summary-point" key={index}>
+      content.push(
+        <div className="summary-point" key={index}>
           <span className="summary-number">{numbered[1]}</span>
-          <span>{renderInline(numbered[2])}</span>
-        </p>
+          <MathText inline>{numbered[2]}</MathText>
+        </div>,
       );
+      index += 1;
+      continue;
     }
 
     if (value.startsWith(">")) {
-      return <p className="summary-callout" key={index}>{renderInline(value.slice(1).trim())}</p>;
+      content.push(<p className="summary-callout" key={index}><MathText inline>{value.slice(1).trim()}</MathText></p>);
+      index += 1;
+      continue;
     }
-    return <p key={index}>{renderInline(value)}</p>;
-  });
+    content.push(<MathText key={index}>{value}</MathText>);
+    index += 1;
+  }
+  return content;
 }
 
 export default function SummaryContent({
@@ -95,7 +136,7 @@ export default function SummaryContent({
       {summary.title && (
         <header className="summary-heading">
           <span>{hasCornellEntries ? "GHI CHÚ CORNELL" : "GHI CHÚ HỌC TẬP"}</span>
-          <h2>{summary.title}</h2>
+          <h2><MathText inline>{summary.title}</MathText></h2>
         </header>
       )}
       {summary.intro.length > 0 && (
@@ -110,7 +151,7 @@ export default function SummaryContent({
             <section className="summary-section" key={`${section.title}-${index}`}>
               <h3>
                 <span>{index + 1}</span>
-                {section.title.replace(/^\*\*|\*\*$/g, "")}
+                <MathText inline>{section.title.replace(/^\*\*|\*\*$/g, "")}</MathText>
               </h3>
               <div className="summary-section-body">
                 {cornellEntries.length ? (
@@ -121,7 +162,7 @@ export default function SummaryContent({
                     </div>
                     {cornellEntries.map((entry, entryIndex) => (
                       <div className="cornell-entry" key={`${entry.cue}-${entryIndex}`}>
-                        <div className="cornell-cue">{renderInline(entry.cue)}</div>
+                        <div className="cornell-cue"><MathText inline>{entry.cue}</MathText></div>
                         <div className="cornell-detail"><SummaryLines lines={entry.notes} /></div>
                       </div>
                     ))}

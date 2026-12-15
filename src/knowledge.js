@@ -132,6 +132,16 @@ export function retrieveRelevantEvidence(sources, query, { maxChunks = 10, maxCh
   ];
 }
 
+export function buildContextualTutorQuery(history, message) {
+  const recentQuestions = history
+    .filter((item) => item?.role === "user" && typeof item.text === "string")
+    .slice(-2)
+    .map((item) => item.text.trim().slice(-500))
+    .filter(Boolean);
+  const currentQuestion = typeof message === "string" ? message.trim() : "";
+  return [...recentQuestions, currentQuestion].filter(Boolean).join("\n");
+}
+
 export function retrieveCoverageEvidence(sources, query, { maxChunks = 100, maxChars = 150000 } = {}) {
   // Chọn đoạn rải đều qua các tài liệu, hữu ích khi cần bao quát một bộ nguồn lớn.
   const ranked = rankChunks(sources, query);

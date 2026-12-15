@@ -84,7 +84,6 @@
 .summary-section-body p,
 .summary-overview p {
   margin: 0 0 9px;
-  white-space: pre-wrap;
 }
 
 .summary-section-body p:last-child,
@@ -102,6 +101,7 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
+  margin: 0 0 9px;
 }
 
 .summary-point > span:first-child {
@@ -118,6 +118,12 @@
   font-weight: 800;
 }
 
+.summary-point > .math-text-inline {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.65;
+}
+
 .summary-point .summary-number {
   color: #c4b5fd !important;
   background: rgba(129, 140, 248, 0.16) !important;
@@ -129,6 +135,10 @@
   border-radius: 0 9px 9px 0;
   color: #e9ddff;
   background: rgba(192, 132, 252, 0.08);
+}
+
+.summary-callout .math-text-inline {
+  color: inherit;
 }
 
 .summary-section-body strong,
