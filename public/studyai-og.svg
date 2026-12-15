@@ -18,7 +18,7 @@
   <circle cx="1030" cy="570" r="270" fill="#CB62CF" fill-opacity=".12"/>
   <rect x="76" y="77" width="76" height="76" rx="23" fill="url(#accent)"/>
   <path d="m114 92 6 19 19 6-19 6-6 19-6-19-19-6 19-6 6-19Z" fill="#fff"/>
-  <text x="174" y="128" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="35" font-weight="700" letter-spacing="-1.8">StudyAI</text>
+  <text x="174" y="128" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="35" font-weight="700" letter-spacing="-1.8">StudentAI</text>
   <rect x="78" y="204" width="389" height="42" rx="21" fill="#A5B4FC" fill-opacity=".1" stroke="#A5B4FC" stroke-opacity=".28"/>
   <text x="102" y="231" fill="#D6D9FF" font-family="Arial,sans-serif" font-size="16" font-weight="600">HỌC CÙNG AI · ÔN TẬP CÓ KẾ HOẠCH</text>
   <text x="76" y="330" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="62" font-weight="700" letter-spacing="-2.5">Học nhàn hơn,</text>

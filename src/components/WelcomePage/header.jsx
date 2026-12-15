@@ -15,8 +15,8 @@ export default function Header({ onLogin, onStart }) {
   return (
     <header className="header">
       <div className="header-inner">
-        <a href="/" className="header-logo" onClick={closeMenu} aria-label="StudyAI, trang chủ">
-          Study<span>AI</span>
+        <a href="/" className="header-logo" onClick={closeMenu} aria-label="StudentAI, trang chủ">
+          Student<span>AI</span>
         </a>
 
         <div className={`header-menu${open ? " open" : ""}`} id="primary-navigation">

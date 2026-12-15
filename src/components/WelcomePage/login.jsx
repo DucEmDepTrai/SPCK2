@@ -97,7 +97,7 @@ export default function Login({ onBack, onSubmit, onGoogle, onResetPassword }) {
 
       <div className="lg-card">
         <div className="lg-logo">
-          Study<span>AI</span>
+          Student<span>AI</span>
         </div>
         <h1>{isRegister ? "Tạo tài khoản" : "Chào mừng trở lại"}</h1>
         <p className="lg-desc">

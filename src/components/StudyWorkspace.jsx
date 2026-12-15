@@ -646,7 +646,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
       <style>{CSS}</style>
       <header className="sw-top">
         <button type="button" className="sw-back" onClick={onBack}>← Dashboard</button>
-        <strong>Study<span>AI</span></strong>
+        <strong>Student<span>AI</span></strong>
         <span className="sw-account">{user.displayName || user.email}</span>
       </header>
       <main className="sw-main">

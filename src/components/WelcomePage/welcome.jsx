@@ -39,7 +39,7 @@ const STEPS = [
 
 const QUESTIONS = [
   {
-    question: "StudyAI có miễn phí không?",
+    question: "StudentAI có miễn phí không?",
     answer: "Bạn có thể bắt đầu sử dụng miễn phí. Các tính năng AI có thể phụ thuộc vào hạn mức dịch vụ hiện tại.",
   },
   {
@@ -48,7 +48,7 @@ const QUESTIONS = [
       "Tài liệu được gắn với tài khoản để bạn quản lý. Nội dung được gửi đến Google Gemini khi bạn yêu cầu AI xử lý. Không tải lên thông tin nhạy cảm; quyền truy cập còn phụ thuộc vào cấu hình Firebase của ứng dụng.",
   },
   {
-    question: "StudyAI hỗ trợ tệp nào và giới hạn ra sao?",
+    question: "StudentAI hỗ trợ tệp nào và giới hạn ra sao?",
     answer:
       "Ứng dụng hiện hỗ trợ PDF, DOCX, PPTX và TXT. Mỗi tệp tối đa 25 MB; chưa có giới hạn theo số trang được công bố.",
   },
@@ -89,7 +89,7 @@ export default function Welcome({ onStart, onFeature }) {
               <span>nhớ lâu hơn</span> cùng AI
             </h1>
             <p className="wl-sub">
-              Tải giáo trình hoặc bài giảng lên. StudyAI tóm tắt ý chính, tạo flashcard và quiz, rồi giúp bạn ôn đúng lúc.
+              Tải giáo trình hoặc bài giảng lên. StudentAI tóm tắt ý chính, tạo flashcard và quiz, rồi giúp bạn ôn đúng lúc.
               Dành cho học sinh, sinh viên đang ôn thi.
             </p>
             <div className="wl-cta">
@@ -105,11 +105,11 @@ export default function Welcome({ onStart, onFeature }) {
             </p>
           </div>
 
-          <div className="wl-preview" aria-label="Minh họa giao diện học tập StudyAI">
+          <div className="wl-preview" aria-label="Minh họa giao diện học tập StudentAI">
             <div className="wl-window">
               <div className="wl-window-bar">
                 <span className="wl-window-dots" aria-hidden="true"><i /><i /><i /></span>
-                <span className="wl-window-label">StudyAI · Không gian học tập</span>
+                <span className="wl-window-label">StudentAI · Không gian học tập</span>
                 <span className="wl-window-avatar">A</span>
               </div>
               <div className="wl-app-layout">
@@ -140,7 +140,7 @@ export default function Welcome({ onStart, onFeature }) {
                     </div>
                     <div className="wl-preview-note">
                       <span className="wl-note-spark">✦</span>
-                      <small>GỢI Ý TỪ STUDYAI</small>
+                      <small>GỢI Ý TỪ STUDENTAI</small>
                       <strong>Ôn lại phần “Năng lượng tế bào”</strong>
                       <p>Bạn có 4 thẻ đến hạn trong chủ đề này.</p>
                       <span className="wl-note-link">Bắt đầu ôn tập <b>→</b></span>
@@ -227,7 +227,7 @@ export default function Welcome({ onStart, onFeature }) {
           <span className="wl-cta-spark" aria-hidden="true">✦</span>
           <span className="wl-eyebrow">BẮT ĐẦU TỪ BÀI HỌC TIẾP THEO</span>
           <h2 id="final-cta-title">Sẵn sàng ôn thi <span>nhàn hơn?</span></h2>
-          <p>Để StudyAI giúp bạn biến tài liệu thành một cách học có kế hoạch.</p>
+          <p>Để StudentAI giúp bạn biến tài liệu thành một cách học có kế hoạch.</p>
           <a href="/login" className="wl-btn wl-btn--primary" onClick={handleStart}>
             Dùng thử miễn phí <span aria-hidden="true">→</span>
           </a>
@@ -236,7 +236,7 @@ export default function Welcome({ onStart, onFeature }) {
 
       <footer className="wl-footer" id="contact">
         <a href="#top" className="wl-footer-logo">
-          Study<span>AI</span>
+          Student<span>AI</span>
         </a>
         <p>Học nhàn hơn, nhớ lâu hơn cùng AI.</p>
         <div className="wl-footer-links">
@@ -245,7 +245,7 @@ export default function Welcome({ onStart, onFeature }) {
           <span aria-label="Chính sách bảo mật">Chính sách bảo mật</span>
           <span aria-label="Điều khoản sử dụng">Điều khoản</span>
         </div>
-        <small>© {new Date().getFullYear()} StudyAI</small>
+        <small>© {new Date().getFullYear()} StudentAI</small>
       </footer>
     </div>
   );

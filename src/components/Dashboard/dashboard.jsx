@@ -249,8 +249,8 @@ export default function Dashboard({
       {/* Thanh trên cùng */}
       <header className="db-top">
         <div className="db-top-inner">
-          <a href="/" className="db-logo" onClick={go("/dashboard")} aria-label="StudyAI, tổng quan">
-            Study<span>AI</span>
+          <a href="/" className="db-logo" onClick={go("/dashboard")} aria-label="StudentAI, tổng quan">
+            Student<span>AI</span>
           </a>
           <a
             href="/library"
@@ -314,7 +314,7 @@ export default function Dashboard({
             <div>
               <p className="db-feature-kicker">LỘ TRÌNH KHỞI ĐẦU</p>
               <h2 id="db-onboarding-title">Bắt đầu trong 3 bước</h2>
-              <p>Chọn một cách bắt đầu, StudyAI sẽ giúp bạn đi tiếp từ đó.</p>
+              <p>Chọn một cách bắt đầu, StudentAI sẽ giúp bạn đi tiếp từ đó.</p>
             </div>
             <ol>
               <li><span>1</span><a href="/summary" onClick={go("/summary")}>Tải tài liệu đầu tiên</a></li>

@@ -124,7 +124,7 @@ const App = () => {
   if (checking) {
     return (
       <main className="app-loading" role="status" aria-live="polite">
-        <div className="app-loading-logo">Study<span>AI</span></div>
+        <div className="app-loading-logo">Student<span>AI</span></div>
         <span className="app-loading-indicator" aria-hidden="true" />
         <p className="app-loading-message">Đang chuẩn bị không gian học tập…</p>
       </main>
@@ -133,7 +133,7 @@ const App = () => {
   if (authError && !user) {
     return (
       <main className="app-auth-error">
-        <div className="app-loading-logo">Study<span>AI</span></div>
+        <div className="app-loading-logo">Student<span>AI</span></div>
         <p role="alert">{authError}</p>
         <button type="button" onClick={() => window.location.reload()}>Thử lại</button>
       </main>

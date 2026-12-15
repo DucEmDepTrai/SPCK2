@@ -1,6 +1,6 @@
 # Giải thích các trang và hàm chính
 
-Tài liệu này mô tả luồng hoạt động và các hàm quan trọng của StudyAI. Các liên kết trỏ tới file và dòng code tương ứng để bạn tiện đối chiếu. Comment trong source tập trung giải thích logic đáng chú ý, không lặp lại ý nghĩa hiển nhiên của từng dòng.
+Tài liệu này mô tả luồng hoạt động và các hàm quan trọng của StudentAI. Các liên kết trỏ tới file và dòng code tương ứng để bạn tiện đối chiếu. Comment trong source tập trung giải thích logic đáng chú ý, không lặp lại ý nghĩa hiển nhiên của từng dòng.
 
 ## 1. Luồng khởi động và đăng nhập
 

@@ -197,7 +197,7 @@ export default function StudyLibrary({ user, onBack }) {
       <style>{CSS}</style>
       <header className="lib-top">
         <button type="button" className="lib-back" onClick={onBack}>← Dashboard</button>
-        <strong>Study<span>AI</span></strong>
+        <strong>Student<span>AI</span></strong>
         <span className="lib-account">{user.displayName || user.email}</span>
       </header>
 
