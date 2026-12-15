@@ -22,6 +22,20 @@ const ICON_ALIASES = {
   "📄": "document",
   "💬": "chat",
 };
+const EMPTY_SUMMARIES = [];
+const DEFAULT_STUDY_PREFERENCES = {
+  explanationLevel: "normal",
+  learningStyle: "mixed",
+  reminderEnabled: false,
+  reminderTime: "19:00",
+  conceptPrerequisites: {},
+};
+
+function dateAfter(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 // Vẽ biểu tượng SVG theo tên dùng trong dữ liệu Dashboard.
 function DashboardIcon({ name, className }) {
@@ -110,11 +124,22 @@ export default function Dashboard({
   dueFlashcards = 0,
   nextReviewAt = null,
   learningPath = [],
+  todayPlan = [],
+  concepts = [],
+  weakConcepts = [],
+  preferences = null,
+  typicalStudyHour = null,
+  summaryChoices = EMPTY_SUMMARIES,
+  examPlan = null,
+  examSchedule = null,
   loading = false,
   error = "",
   onLogout,
   onNavigate,
   onUpdateGoal,
+  onSaveExamPlan,
+  onSavePreferences,
+  onToggleExamTask,
   onToggleLearningStep,
   onCreateStudyRoom,
 }) {
@@ -154,9 +179,55 @@ export default function Dashboard({
   const [goalSaveError, setGoalSaveError] = useState("");
   const [pathSavingId, setPathSavingId] = useState("");
   const [pathError, setPathError] = useState("");
+  const [dismissedPlanTasks, setDismissedPlanTasks] = useState(() => new Set());
+  const [todayPlanOrder, setTodayPlanOrder] = useState([]);
+  const [examDate, setExamDate] = useState(() => dateAfter(14));
+  const [dailyStudyMinutes, setDailyStudyMinutes] = useState("30");
+  const [selectedSummaryIds, setSelectedSummaryIds] = useState([]);
+  const [examPlanSaving, setExamPlanSaving] = useState(false);
+  const [examPlanError, setExamPlanError] = useState("");
+  const [examTaskError, setExamTaskError] = useState("");
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
+  const [preferencesError, setPreferencesError] = useState("");
+  const [preferencesDraft, setPreferencesDraft] = useState(DEFAULT_STUDY_PREFERENCES);
+  const [syncedPreferencesKey, setSyncedPreferencesKey] = useState("");
+  const currentPreferencesKey = preferences ? JSON.stringify(preferences) : "";
+  if (currentPreferencesKey && currentPreferencesKey !== syncedPreferencesKey) {
+    setSyncedPreferencesKey(currentPreferencesKey);
+    setPreferencesDraft({
+      ...DEFAULT_STUDY_PREFERENCES,
+      ...preferences,
+      conceptPrerequisites: preferences.conceptPrerequisites || {},
+    });
+  }
+  const [initializedExamPlanKey, setInitializedExamPlanKey] = useState("");
+  const currentExamPlanKey = examPlan
+    ? JSON.stringify([examPlan.examDate, examPlan.dailyMinutes, examPlan.summaryIds || []])
+    : "";
+  if (currentExamPlanKey && currentExamPlanKey !== initializedExamPlanKey) {
+    setInitializedExamPlanKey(currentExamPlanKey);
+    setExamDate(examPlan.examDate);
+    setDailyStudyMinutes(String(examPlan.dailyMinutes));
+    setSelectedSummaryIds(examPlan.summaryIds || []);
+  }
   const challengeRunning = challengeSeconds > 0;
   const sectionSteps = learningPath.filter((step) => step.summaryId);
   const completedSteps = sectionSteps.filter((step) => step.completed).length;
+  const visibleTodayPlan = todayPlan
+    .filter((task) => !dismissedPlanTasks.has(task.id))
+    .sort((left, right) => {
+      const leftOrder = todayPlanOrder.indexOf(left.id);
+      const rightOrder = todayPlanOrder.indexOf(right.id);
+      return (leftOrder < 0 ? Number.MAX_SAFE_INTEGER : leftOrder) -
+        (rightOrder < 0 ? Number.MAX_SAFE_INTEGER : rightOrder);
+    });
+  const knowledgeConcepts = concepts
+    .filter((concept) => (concept.attempts || (concept.correct || 0) + (concept.wrong || 0)) > 0)
+    .sort((left, right) =>
+      (left.effectiveMastery ?? left.mastery ?? 0.5) -
+        (right.effectiveMastery ?? right.mastery ?? 0.5),
+    )
+    .slice(0, 12);
 
   useEffect(() => {
     if (!challengeRunning) return undefined;
@@ -215,7 +286,6 @@ export default function Dashboard({
       setGoalSaveError("Nhập mục tiêu từ 5 đến 600 phút mỗi ngày.");
       return;
     }
-
     setGoalSaving(true);
     setGoalSaveError("");
     try {
@@ -226,6 +296,73 @@ export default function Dashboard({
     } finally {
       setGoalSaving(false);
     }
+  }
+
+  async function saveExamStudyPlan(event) {
+    event.preventDefault();
+    if (!onSaveExamPlan) return;
+    setExamPlanSaving(true);
+    setExamPlanError("");
+    try {
+      await onSaveExamPlan({
+        examDate,
+        dailyMinutes: Number(dailyStudyMinutes),
+        summaryIds: selectedSummaryIds,
+      });
+    } catch (saveError) {
+      setExamPlanError(saveError.message || "Không lưu được kế hoạch ôn thi.");
+    } finally {
+      setExamPlanSaving(false);
+    }
+  }
+
+  async function toggleExamTask(taskId, completed) {
+    if (!onToggleExamTask) return;
+    setExamTaskError("");
+    try {
+      await onToggleExamTask(taskId, completed);
+    } catch (saveError) {
+      setExamTaskError(saveError.message || "Không cập nhật được tiến độ kế hoạch thi.");
+    }
+  }
+
+  async function savePreferences(event) {
+    event.preventDefault();
+    if (!onSavePreferences) return;
+    setPreferencesSaving(true);
+    setPreferencesError("");
+    try {
+      if (preferencesDraft.reminderEnabled && !preferences?.reminderEnabled) {
+        if (typeof window.Notification === "undefined") {
+          throw new Error("Trình duyệt này không hỗ trợ thông báo nhắc học.");
+        }
+        const permission = await window.Notification.requestPermission();
+        if (permission !== "granted") {
+          throw new Error("Bạn chưa cấp quyền thông báo; các tùy chọn khác chưa được lưu.");
+        }
+      }
+      await onSavePreferences(preferencesDraft);
+    } catch (saveError) {
+      setPreferencesError(saveError.message || "Không lưu được tùy chọn học tập.");
+    } finally {
+      setPreferencesSaving(false);
+    }
+  }
+
+  function updatePrerequisiteSelection(conceptId, event) {
+    const prerequisiteIds = Array.from(event.target.selectedOptions, (option) => option.value);
+    if (prerequisiteIds.length > 5) {
+      setPreferencesError("Mỗi khái niệm có thể có tối đa 5 kiến thức nền.");
+      return;
+    }
+    setPreferencesError("");
+    setPreferencesDraft((current) => ({
+      ...current,
+      conceptPrerequisites: {
+        ...current.conceptPrerequisites,
+        [conceptId]: prerequisiteIds,
+      },
+    }));
   }
 
   async function toggleLearningStep(step) {
@@ -240,6 +377,19 @@ export default function Dashboard({
     } finally {
       setPathSavingId("");
     }
+  }
+
+  function moveTodayTask(taskId, direction) {
+    const order = visibleTodayPlan.map((task) => task.id);
+    const currentIndex = order.indexOf(taskId);
+    const nextIndex = currentIndex + direction;
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= order.length) return;
+    [order[currentIndex], order[nextIndex]] = [order[nextIndex], order[currentIndex]];
+    setTodayPlanOrder(order);
+  }
+
+  function dismissTodayTask(taskId) {
+    setDismissedPlanTasks((current) => new Set([...current, taskId]));
   }
 
   return (
@@ -290,7 +440,304 @@ export default function Dashboard({
           </div>
         </section>
 
+        <section className="db-exam" aria-labelledby="db-exam-title">
+          <div className="db-exam-heading">
+            <div>
+              <p className="db-feature-kicker">LẬP KẾ HOẠCH NGƯỢC</p>
+              <h2 id="db-exam-title">Chuẩn bị cho ngày thi</h2>
+              <p>Chọn ghi chú, ngày thi và thời lượng học mỗi ngày.</p>
+            </div>
+            {examSchedule && (
+              <span className="db-today-time">
+                Còn {examSchedule.daysUntilExam} ngày
+              </span>
+            )}
+          </div>
+          <form className="db-exam-form" onSubmit={saveExamStudyPlan}>
+            <label>
+              Ngày thi
+              <input
+                type="date"
+                min={dateAfter(0)}
+                value={examDate}
+                onChange={(event) => setExamDate(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Phút học mỗi ngày
+              <input
+                type="number"
+                min="5"
+                max="600"
+                step="5"
+                value={dailyStudyMinutes}
+                onChange={(event) => setDailyStudyMinutes(event.target.value)}
+                required
+              />
+            </label>
+            <fieldset>
+              <legend>Ghi chú đưa vào lộ trình</legend>
+              {summaryChoices.length ? summaryChoices.map((summary) => (
+                <label key={summary.id}>
+                  <input
+                    type="checkbox"
+                    checked={selectedSummaryIds.includes(summary.id)}
+                    onChange={(event) =>
+                      setSelectedSummaryIds((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, summary.id])]
+                          : current.filter((id) => id !== summary.id),
+                      )
+                    }
+                  />
+                  <span>{summary.title} · {summary.sections.length} phần</span>
+                </label>
+              )) : (
+                <p>Tạo ghi chú tóm tắt trước để thêm nội dung vào kế hoạch.</p>
+              )}
+            </fieldset>
+            <button type="submit" disabled={examPlanSaving || !summaryChoices.length}>
+              {examPlanSaving ? "Đang lưu…" : examPlan ? "Cập nhật kế hoạch" : "Tạo kế hoạch"}
+            </button>
+            {examPlanError && <p role="alert">{examPlanError}</p>}
+          </form>
+          {examSchedule && (
+            <div className="db-exam-schedule">
+              <p>
+                Còn {examSchedule.remainingTasks} phần học · khoảng {examPlan.dailyMinutes} phút mỗi ngày
+              </p>
+              {examSchedule.overloaded && (
+                <p className="db-exam-warning" role="status">
+                  Với thời lượng hiện tại, có thể chưa đủ thời gian. Cân nhắc tăng lên khoảng {examSchedule.suggestedMinutes} phút/ngày.
+                </p>
+              )}
+              {examSchedule.schedule.slice(0, 7).map((day) => (
+                <div className="db-exam-day" key={day.date}>
+                  <strong>{new Date(`${day.date}T00:00:00`).toLocaleDateString("vi-VN", { weekday: "short", day: "numeric", month: "short" })}</strong>
+                  <div>
+                    {day.tasks.map((task) => (
+                      <label key={task.id}>
+                        <input
+                          type="checkbox"
+                          checked={false}
+                          onChange={() => toggleExamTask(task.id, true)}
+                        />
+                        <span>{task.title} <small>· {task.detail}</small></span>
+                      </label>
+                    ))}
+                    {day.review && <p>{day.review}</p>}
+                  </div>
+                </div>
+              ))}
+              {examTaskError && <p role="alert">{examTaskError}</p>}
+            </div>
+          )}
+        </section>
+
         {error && <p className="db-error" role="alert">{error}</p>}
+
+        <section className="db-today" aria-labelledby="db-today-title">
+          <div className="db-today-heading">
+            <div>
+              <p className="db-feature-kicker">GỢI Ý CÁ NHÂN HÓA</p>
+              <h2 id="db-today-title">Hôm nay học gì?</h2>
+              <p>Tối đa 3 việc, dựa trên lịch ôn và tiến độ của bạn.</p>
+            </div>
+            {visibleTodayPlan.length > 0 && (
+              <span className="db-today-time">
+                Khoảng {visibleTodayPlan.reduce((sum, task) => sum + task.minutes, 0)} phút
+              </span>
+            )}
+          </div>
+          {visibleTodayPlan.length ? (
+            <ol className="db-today-list">
+              {visibleTodayPlan.map((task, index) => (
+                <li key={task.id}>
+                  <span className="db-today-number">{index + 1}</span>
+                  <div className="db-today-task">
+                    <h3>{task.title}</h3>
+                    <p>{task.detail}</p>
+                    <small>Khoảng {task.minutes} phút</small>
+                  </div>
+                  <div className="db-today-actions">
+                    <a href={task.href} onClick={go(task.href)}>Bắt đầu <span aria-hidden="true">→</span></a>
+                    <button
+                      type="button"
+                      onClick={() => moveTodayTask(task.id, -1)}
+                      disabled={index === 0}
+                      aria-label={`Đưa "${task.title}" lên trước`}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveTodayTask(task.id, 1)}
+                      disabled={index === visibleTodayPlan.length - 1}
+                      aria-label={`Đưa "${task.title}" xuống sau`}
+                    >
+                      ↓
+                    </button>
+                    <button type="button" onClick={() => dismissTodayTask(task.id)}>Để sau</button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="db-today-empty">
+              Chưa có gợi ý cá nhân hóa. Hãy tạo flashcard, làm quiz hoặc thêm ghi chú tóm tắt để bắt đầu.
+            </p>
+          )}
+        </section>
+
+        <section className="db-knowledge" aria-labelledby="db-knowledge-title">
+          <div className="db-knowledge-heading">
+            <div>
+              <p className="db-feature-kicker">TIẾN ĐỘ THEO KHÁI NIỆM</p>
+              <h2 id="db-knowledge-title">Bản đồ kiến thức</h2>
+              <p>
+                Điểm ước tính từ quiz và ôn thẻ; đang hiển thị tối đa 12 khái niệm cần củng cố nhất.
+              </p>
+            </div>
+            <a href="/quiz" onClick={go("/quiz")}>
+              {weakConcepts.length
+                ? "Luyện điểm yếu"
+                : knowledgeConcepts.length
+                  ? "Làm quiz"
+                  : "Làm quiz đầu tiên"} <span aria-hidden="true">→</span>
+            </a>
+          </div>
+          {knowledgeConcepts.length ? (
+            <div className="db-concept-grid">
+              {knowledgeConcepts.map((concept) => {
+                const mastery = concept.effectiveMastery ?? concept.mastery ?? 0.5;
+                const percent = Math.round(mastery * 100);
+                const level = percent < 45 ? "needs-work" : percent < 75 ? "building" : "strong";
+                const prerequisiteIds = Array.isArray(
+                  preferencesDraft.conceptPrerequisites?.[concept.id],
+                )
+                  ? preferencesDraft.conceptPrerequisites[concept.id]
+                  : [];
+                const prerequisites = prerequisiteIds
+                  .map((id) => concepts.find((item) => item.id === id))
+                  .filter(Boolean);
+                const weakPrerequisites = prerequisites.filter(
+                  (item) => (item.effectiveMastery ?? item.mastery ?? 0.5) < 0.6,
+                );
+                return (
+                  <article className={`db-concept ${level}`} key={concept.id}>
+                    <div className="db-concept-title">
+                      <strong>{concept.name || "Khái niệm"}</strong>
+                      <span>{percent}%</span>
+                    </div>
+                    <progress value={percent} max="100" aria-label={`Mức nắm vững ${percent}%`} />
+                    <small>
+                      {(concept.correct || 0) + (concept.wrong || 0)} lượt ·{" "}
+                      {level === "needs-work" ? "Cần củng cố" : level === "building" ? "Đang hình thành" : "Khá vững"}
+                    </small>
+                    {weakPrerequisites.length > 0 && (
+                      <p className="db-concept-prerequisite-warning">
+                        Có thể cần ôn trước: {weakPrerequisites.map((item) => item.name).join(", ")}
+                      </p>
+                    )}
+                    <details className="db-concept-prerequisites">
+                      <summary>Kiến thức nền ({prerequisiteIds.length}/5)</summary>
+                      <label>
+                        <span>Chọn tối đa 5 khái niệm cần nắm trước</span>
+                        <select
+                          multiple
+                          size="3"
+                          value={prerequisiteIds}
+                          onChange={(event) => updatePrerequisiteSelection(concept.id, event)}
+                          aria-label={`Kiến thức nền cần có trước ${concept.name}`}
+                        >
+                          {concepts.filter((item) => item.id !== concept.id).map((item) => (
+                            <option key={item.id} value={item.id}>{item.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </details>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="db-knowledge-empty">
+              Hoàn thành quiz hoặc ôn flashcard để StudentAI bắt đầu ước tính mức độ nắm vững từng khái niệm.
+            </p>
+          )}
+        </section>
+
+        <form className="db-preferences" onSubmit={savePreferences}>
+          <div className="db-preferences-heading">
+            <div>
+              <p className="db-feature-kicker">CÁCH HỌC CỦA BẠN</p>
+              <h2>Cá nhân hóa gia sư và lời nhắc</h2>
+              <p>Chọn cách giải thích phù hợp; bản đồ kiến thức và thiết lập này được lưu trong tài khoản.</p>
+            </div>
+          </div>
+          <div className="db-preferences-fields">
+            <label>
+              Mức giải thích
+              <select
+                value={preferencesDraft.explanationLevel}
+                onChange={(event) =>
+                  setPreferencesDraft((current) => ({ ...current, explanationLevel: event.target.value }))
+                }
+              >
+                <option value="simple">Đơn giản, từng bước</option>
+                <option value="normal">Vừa phải</option>
+                <option value="deep">Chuyên sâu</option>
+              </select>
+            </label>
+            <label>
+              Cách học ưa thích
+              <select
+                value={preferencesDraft.learningStyle}
+                onChange={(event) =>
+                  setPreferencesDraft((current) => ({ ...current, learningStyle: event.target.value }))
+                }
+              >
+                <option value="mixed">Kết hợp</option>
+                <option value="examples">Ví dụ trước</option>
+                <option value="visual">Bảng và sơ đồ chữ</option>
+                <option value="formulas">Công thức và ký hiệu</option>
+              </select>
+            </label>
+            <label>
+              Giờ nhắc học
+              <input
+                type="time"
+                value={preferencesDraft.reminderTime}
+                onChange={(event) =>
+                  setPreferencesDraft((current) => ({ ...current, reminderTime: event.target.value }))
+                }
+              />
+              {typicalStudyHour !== null && (
+                <small>
+                  Giờ bạn thường học: {String(typicalStudyHour).padStart(2, "0")}:00
+                </small>
+              )}
+            </label>
+            <label className="db-reminder-toggle">
+              <input
+                type="checkbox"
+                checked={preferencesDraft.reminderEnabled}
+                onChange={(event) =>
+                  setPreferencesDraft((current) => ({ ...current, reminderEnabled: event.target.checked }))
+                }
+              />
+              Bật thông báo nhắc học
+            </label>
+          </div>
+          <p className="db-preferences-note">
+            Thông báo chỉ hoạt động khi StudentAI đang mở và trình duyệt đã cho phép thông báo.
+          </p>
+          {preferencesError && <p className="db-preferences-error" role="alert">{preferencesError}</p>}
+          <button type="submit" disabled={preferencesSaving}>
+            {preferencesSaving ? "Đang lưu…" : "Lưu tùy chọn"}
+          </button>
+        </form>
 
         {/* Lối tắt đặt ngay dưới lời chào để người mới có thể bắt đầu nhanh. */}
         <section aria-label="Bắt đầu học">
@@ -1386,6 +1833,566 @@ const CSS = `
   outline-offset: 3px;
 }
 
+.db-today {
+  padding: 22px;
+  border: 1px solid rgba(165, 180, 252, 0.18);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 90% 0, rgba(168, 85, 247, 0.1), transparent 50%),
+    rgba(255, 255, 255, 0.035);
+}
+
+.db-knowledge {
+  padding: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.db-knowledge-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.db-knowledge-heading h2 {
+  margin: 0;
+  color: #f0effa;
+  font-size: 18px;
+}
+
+.db-knowledge-heading p:not(.db-feature-kicker) {
+  margin: 5px 0 0;
+  color: var(--db-muted);
+  font-size: 13px;
+}
+
+.db-knowledge-heading > a {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  border: 1px solid rgba(165, 180, 252, 0.2);
+  border-radius: 9px;
+  color: #e4dfff;
+  background: rgba(129, 140, 248, 0.1);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.db-concept-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.db-concept {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 11px;
+  background: rgba(10, 13, 30, 0.42);
+}
+
+.db-concept-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  color: #e7e9f8;
+  font-size: 12px;
+}
+
+.db-concept-title strong {
+  overflow-wrap: anywhere;
+}
+
+.db-concept-title span {
+  flex: 0 0 auto;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-concept progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 10px 0 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  accent-color: #fbbf24;
+}
+
+.db-concept.needs-work progress {
+  accent-color: #fb7185;
+}
+
+.db-concept.strong progress {
+  accent-color: #34d399;
+}
+
+.db-concept small {
+  color: var(--db-muted);
+  font-size: 10px;
+}
+
+.db-concept-prerequisite-warning {
+  margin: 8px 0 0;
+  color: #fcd98a;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.db-concept-prerequisites {
+  margin-top: 9px;
+  color: #c4b5fd;
+  font-size: 10px;
+}
+
+.db-concept-prerequisites summary {
+  cursor: pointer;
+}
+
+.db-concept-prerequisites label {
+  display: grid;
+  gap: 5px;
+  margin-top: 7px;
+  color: #cbd2e9;
+}
+
+.db-concept-prerequisites select {
+  width: 100%;
+  min-height: 58px;
+  padding: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 7px;
+  color: #e7e9f8;
+  background: #101428;
+  font: inherit;
+}
+
+.db-preferences {
+  padding: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.db-preferences-heading h2 {
+  margin: 0;
+  color: #f0effa;
+  font-size: 18px;
+}
+
+.db-preferences-heading p:not(.db-feature-kicker) {
+  margin: 5px 0 0;
+  color: var(--db-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.db-preferences-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.db-preferences-fields > label:not(.db-reminder-toggle) {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: #d3d5e8;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.db-preferences-fields select,
+.db-preferences-fields input[type="time"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  color: #fff;
+  background: rgba(8, 12, 30, 0.6);
+  font: inherit;
+}
+
+.db-preferences-fields small {
+  color: var(--db-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.db-reminder-toggle {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  gap: 8px;
+  min-height: 40px;
+  color: #d3d5e8;
+  font-size: 12px;
+}
+
+.db-reminder-toggle input {
+  accent-color: #9b8cff;
+}
+
+.db-preferences-note {
+  margin: 12px 0;
+  color: var(--db-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.db-preferences-error {
+  margin: 0 0 10px;
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.db-preferences > button {
+  min-height: 39px;
+  padding: 8px 13px;
+  border: 1px solid rgba(165, 180, 252, 0.25);
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(120deg, rgba(100, 104, 243, 0.55), rgba(155, 92, 246, 0.48));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.db-preferences > button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.db-knowledge-empty {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  color: #b7bfdc;
+  background: rgba(10, 13, 30, 0.35);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.db-today-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 15px;
+}
+
+.db-today-heading h2 {
+  margin: 0;
+  color: #f0effa;
+  font-size: 19px;
+}
+
+.db-today-heading p:not(.db-feature-kicker) {
+  margin: 6px 0 0;
+  color: var(--db-muted);
+  font-size: 13px;
+}
+
+.db-today-time {
+  flex-shrink: 0;
+  padding: 8px 11px;
+  border: 1px solid rgba(165, 180, 252, 0.16);
+  border-radius: 999px;
+  color: #d7d1ff;
+  background: rgba(129, 140, 248, 0.1);
+  font-size: 12px;
+}
+
+.db-today-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-today-list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 13px;
+  background: rgba(8, 12, 30, 0.34);
+}
+
+.db-today-number {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 9px;
+  color: #d9d4ff;
+  background: rgba(129, 140, 248, 0.16);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.db-today-task {
+  min-width: 0;
+}
+
+.db-today-task h3 {
+  margin: 1px 0 5px;
+  color: #f0effa;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.db-today-task p {
+  margin: 0 0 7px;
+  color: #a1a8c0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-today-task small {
+  color: #c4b5fd;
+  font-size: 11px;
+}
+
+.db-today-actions {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-today-actions a {
+  margin-right: auto;
+  color: #d6ceff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.db-today-actions button {
+  min-width: 30px;
+  min-height: 29px;
+  padding: 4px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #c7cde3;
+  background: rgba(255, 255, 255, 0.045);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.db-today-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.db-today-empty {
+  margin: 0;
+  padding: 15px;
+  border: 1px dashed rgba(165, 180, 252, 0.2);
+  border-radius: 12px;
+  color: var(--db-muted);
+  font-size: 13px;
+}
+
+.db-exam {
+  padding: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.db-exam-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.db-exam-heading h2 {
+  margin: 0;
+  color: #f0effa;
+  font-size: 18px;
+}
+
+.db-exam-heading p:not(.db-feature-kicker) {
+  margin: 5px 0 0;
+  color: var(--db-muted);
+  font-size: 13px;
+}
+
+.db-exam-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.db-exam-form > label {
+  display: grid;
+  gap: 6px;
+  color: #d3d5e8;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.db-exam-form input[type="date"],
+.db-exam-form input[type="number"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  color: #fff;
+  background: rgba(8, 12, 30, 0.6);
+  font: inherit;
+}
+
+.db-exam-form fieldset {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+}
+
+.db-exam-form legend {
+  padding: 0 5px;
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.db-exam-form fieldset label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #d4d8ec;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-exam-form fieldset input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: #9b8cff;
+}
+
+.db-exam-form fieldset p {
+  margin: 0;
+  color: var(--db-muted);
+  font-size: 12px;
+}
+
+.db-exam-form > button {
+  justify-self: start;
+  min-height: 39px;
+  padding: 8px 13px;
+  border: 1px solid rgba(165, 180, 252, 0.25);
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(120deg, rgba(100, 104, 243, 0.55), rgba(155, 92, 246, 0.48));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.db-exam-form > button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.db-exam-form > p[role="alert"],
+.db-exam-schedule > p[role="alert"] {
+  margin: 0;
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.db-exam-schedule {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.db-exam-schedule > p {
+  margin: 0;
+  color: #cbd2e9;
+  font-size: 12px;
+}
+
+.db-exam-schedule .db-exam-warning {
+  padding: 10px 12px;
+  border-left: 3px solid #fbbf24;
+  border-radius: 0 8px 8px 0;
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.08);
+  line-height: 1.5;
+}
+
+.db-exam-day {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.db-exam-day > strong {
+  color: #c4b5fd;
+  font-size: 12px;
+}
+
+.db-exam-day > div {
+  display: grid;
+  gap: 6px;
+}
+
+.db-exam-day label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #d5daf0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-exam-day input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: #9b8cff;
+}
+
+.db-exam-day small {
+  color: var(--db-muted);
+}
+
+.db-exam-day p {
+  margin: 0;
+  color: #a7f3d0;
+  font-size: 12px;
+}
+
 @media (max-width: 960px) {
   .db-main {
     width: min(100% - 40px, 760px);
@@ -1422,6 +2429,50 @@ const CSS = `
     width: calc(100% - 32px);
     padding-top: 20px;
     gap: 21px;
+  }
+
+  .db-today {
+    padding: 17px;
+  }
+
+  .db-knowledge {
+    padding: 17px;
+  }
+
+  .db-preferences {
+    padding: 17px;
+  }
+
+  .db-preferences-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .db-knowledge-heading {
+    flex-direction: column;
+  }
+
+  .db-concept-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .db-today-list {
+    grid-template-columns: 1fr;
+  }
+
+  .db-exam {
+    padding: 17px;
+  }
+
+  .db-exam-day {
+    grid-template-columns: 75px minmax(0, 1fr);
+  }
+
+  .db-exam-form {
+    grid-template-columns: 1fr;
+  }
+
+  .db-exam-form fieldset {
+    grid-column: auto;
   }
 
   .db-hero {

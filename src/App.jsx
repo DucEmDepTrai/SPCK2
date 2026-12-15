@@ -10,15 +10,21 @@ import StudyRoom from "./components/StudyRoom";
 import {
   createStudyRoom,
   saveDailyGoal,
+  saveExamPlan,
+  saveStudyPreferences,
+  setExamPlanTaskCompleted,
   setLearningPathStepCompleted,
   subscribeDashboard,
 } from "./db";
+import { getDueStudyReminderKey } from "./studyReminder";
 import { auth, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, logout } from "./firebase";
 
 // Chọn nội dung sau đăng nhập và đăng ký lắng nghe dữ liệu Dashboard.
 function AuthenticatedApp({ user, page, setPage }) {
   const [dashboardData, setDashboardData] = useState(null);
   const [dashboardError, setDashboardError] = useState("");
+  const [lastReminderKey, setLastReminderKey] = useState("");
+  const studyPreferences = dashboardData?.preferences;
 
   useEffect(
     () =>
@@ -32,6 +38,41 @@ function AuthenticatedApp({ user, page, setPage }) {
       ),
     [user.uid],
   );
+
+  useEffect(() => {
+    const preferences = studyPreferences;
+    if (
+      !preferences?.reminderEnabled ||
+      typeof window.Notification === "undefined" ||
+      window.Notification.permission !== "granted" ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(preferences.reminderTime || "")
+    ) {
+      return undefined;
+    }
+
+    const checkReminder = () => {
+      const reminderKey = getDueStudyReminderKey(user.uid, preferences.reminderTime);
+      if (!reminderKey || reminderKey === lastReminderKey) return;
+      try {
+        new window.Notification("Đến giờ học rồi!", {
+          body: "Mở StudentAI để tiếp tục kế hoạch học tập của bạn.",
+          tag: reminderKey,
+        });
+        setLastReminderKey(reminderKey);
+      } catch (error) {
+        setLastReminderKey(reminderKey);
+        setDashboardError(error.message || "Không thể gửi thông báo nhắc học.");
+      }
+    };
+
+    checkReminder();
+    const timer = window.setInterval(checkReminder, 30_000);
+    return () => window.clearInterval(timer);
+  }, [
+    studyPreferences,
+    lastReminderKey,
+    user.uid,
+  ]);
 
   const activePage = ["chat", "summary", "flashcards", "quiz", "library", "studyRoom"].includes(page)
     ? page
@@ -56,7 +97,17 @@ function AuthenticatedApp({ user, page, setPage }) {
     );
   }
   if (activePage !== "dashboard") {
-    return <StudyWorkspace key={activePage} page={activePage} user={user} onBack={() => setPage("dashboard")} />;
+    return (
+      <StudyWorkspace
+        key={activePage}
+        page={activePage}
+        user={user}
+        weakConcepts={dashboardData?.weakConcepts || []}
+        studyPreferences={dashboardData?.preferences || null}
+        onUpdateStudyPreferences={(preferences) => saveStudyPreferences(user.uid, preferences)}
+        onBack={() => setPage("dashboard")}
+      />
+    );
   }
   return (
     <Dashboard
@@ -70,10 +121,23 @@ function AuthenticatedApp({ user, page, setPage }) {
       dueFlashcards={dashboardData?.dueFlashcards}
       nextReviewAt={dashboardData?.nextReviewAt}
       learningPath={dashboardData?.learningPath}
+      todayPlan={dashboardData?.todayPlan}
+      concepts={dashboardData?.concepts}
+      weakConcepts={dashboardData?.weakConcepts}
+      preferences={dashboardData?.preferences}
+      typicalStudyHour={dashboardData?.typicalStudyHour}
+      summaryChoices={dashboardData?.summaryChoices}
+      examPlan={dashboardData?.examPlan}
+      examSchedule={dashboardData?.examSchedule}
       loading={!dashboardData && !dashboardError}
       error={dashboardError}
       onNavigate={(href) => setPage(href.replace("/", "") || "dashboard")}
       onUpdateGoal={(minutes) => saveDailyGoal(user.uid, minutes)}
+      onSaveExamPlan={(plan) => saveExamPlan(user.uid, plan)}
+      onSavePreferences={(preferences) => saveStudyPreferences(user.uid, preferences)}
+      onToggleExamTask={(taskId, completed) =>
+        setExamPlanTaskCompleted(user.uid, taskId, completed)
+      }
       onCreateStudyRoom={(settings) => createStudyRoom(user.uid, settings)}
       onToggleLearningStep={(summaryId, sectionId, completed) =>
         setLearningPathStepCompleted(user.uid, summaryId, sectionId, completed)

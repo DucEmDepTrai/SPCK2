@@ -8,6 +8,7 @@ import {
 import {
   loadCloudStudyDraft,
   recordStudyMinute,
+  recordQuizAnswer,
   reviewFlashcard,
   saveChatExchange,
   saveCloudStudyDraft,
@@ -30,6 +31,7 @@ import {
   saveStudyDraft,
 } from "../documents";
 import { mapWithConcurrency, sourceTextLength } from "../knowledge";
+import { conceptDocumentId } from "../learningProgress";
 import MathText from "./MathText";
 import SummaryContent from "./SummaryContent";
 
@@ -71,7 +73,14 @@ function readImageAsDataUrl(file) {
   });
 }
 
-export default function StudyWorkspace({ page, user, onBack }) {
+export default function StudyWorkspace({
+  page,
+  user,
+  weakConcepts = [],
+  studyPreferences = null,
+  onUpdateStudyPreferences,
+  onBack,
+}) {
   // Trạng thái nội dung đang soạn, tệp đính kèm, kết quả AI và trạng thái giao diện.
   const [text, setText] = useState("");
   const [documents, setDocuments] = useState([]);
@@ -86,9 +95,11 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const [chatText, setChatText] = useState("");
   const [chatImages, setChatImages] = useState([]);
   const [explanationLevel, setExplanationLevel] = useState("normal");
+  const [syncedExplanationKey, setSyncedExplanationKey] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState(null);
   const [reviewedCards, setReviewedCards] = useState([]);
+  const answeringQuestionRef = useRef("");
   const [uploading, setUploading] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [draftStatus, setDraftStatus] = useState("Đang tải bản nháp…");
@@ -97,6 +108,13 @@ export default function StudyWorkspace({ page, user, onBack }) {
   const skipInitialDraftSaveRef = useRef(false);
   const cloudSaveTimerRef = useRef(null);
   const draftKeyRef = useRef(`${user.uid}:${page}`);
+  const currentExplanationKey = studyPreferences?.explanationLevel
+    ? `${user.uid}:${studyPreferences.explanationLevel}`
+    : "";
+  if (currentExplanationKey && currentExplanationKey !== syncedExplanationKey) {
+    setSyncedExplanationKey(currentExplanationKey);
+    setExplanationLevel(studyPreferences.explanationLevel);
+  }
 
   useEffect(() => {
     draftRef.current = { text, documents, title };
@@ -462,7 +480,11 @@ export default function StudyWorkspace({ page, user, onBack }) {
           setError(`Đã tạo bản tóm tắt nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
         }
       } else if (action === "flashcards") {
-        const cards = await createFlashcards(source, count);
+        const cards = (await createFlashcards(source, count)).map((card) => ({
+          ...card,
+          sourceTitle: label,
+          conceptId: conceptDocumentId(card.concept, label),
+        }));
         const deckId = `deck-${Date.now()}`;
         const localIds = cards.map((_, index) => `${deckId}-${index}`);
         setReviewedCards([]);
@@ -500,14 +522,33 @@ export default function StudyWorkspace({ page, user, onBack }) {
         } catch (saveError) {
           setError(`Đã tạo flashcard nhưng chưa lưu vào thư viện: ${messageOf(saveError)}`);
         }
-      } else {
-        const questions = await createQuiz(source, count);
+      } else if (action === "quiz" || action === "assessment") {
+        const questions = (await createQuiz(source, action === "assessment" ? 5 : count, {
+          weakConcepts: action === "assessment"
+            ? []
+            : weakConcepts.map(({ name, effectiveMastery, attempts }) => ({
+                name,
+                effectiveMastery,
+                attempts,
+              })),
+          baselineAssessment: action === "assessment",
+          learningStyle: studyPreferences?.learningStyle || "mixed",
+        })).map((question) => ({
+          ...question,
+          sourceTitle: label,
+          conceptId: conceptDocumentId(question.concept, label),
+        }));
         const quizResult = {
           type: "quiz",
-          title: label,
+          title: action === "assessment" ? `Kiểm tra đầu vào · ${label}` : label,
+          mode: action,
           questions,
+          responses: Array(questions.length).fill(null),
+          confidenceByQuestion: Array(questions.length).fill(0.75),
+          runId: Date.now(),
           index: 0,
           selected: null,
+          confidence: 0.75,
           score: 0,
           finished: false,
           quizId: null,
@@ -517,8 +558,18 @@ export default function StudyWorkspace({ page, user, onBack }) {
           const quizId = await saveStudyItem(
             user.uid,
             "quizzes",
-            { title: label, questions, total: questions.length, score: null, completed: false },
-            { icon: "📝", text: `Tạo ${questions.length} câu quiz từ "${label}"` },
+            {
+              title: quizResult.title,
+              questions,
+              total: questions.length,
+              score: null,
+              completed: false,
+              mode: action,
+            },
+            {
+              icon: "📝",
+              text: `${action === "assessment" ? "Kiểm tra đầu vào" : "Tạo quiz"} ${questions.length} câu từ "${label}"`,
+            },
           );
           setResult((current) =>
             current?.type === "quiz" && current.questions === questions
@@ -571,7 +622,11 @@ export default function StudyWorkspace({ page, user, onBack }) {
               : current,
           );
         },
-        { explanationLevel },
+        {
+          explanationLevel,
+          learningStyle: studyPreferences?.learningStyle || "mixed",
+          weakConcepts: weakConcepts.map((concept) => concept.name),
+        },
       );
       setStreamingMessage(null);
       setChatImages([]);
@@ -599,11 +654,54 @@ export default function StudyWorkspace({ page, user, onBack }) {
     }
   }
 
+  async function changeExplanationLevel(level) {
+    setExplanationLevel(level);
+    if (!onUpdateStudyPreferences) return;
+    try {
+      await onUpdateStudyPreferences({ explanationLevel: level });
+    } catch (saveError) {
+      setError(`Đã đổi mức giải thích trong phiên này nhưng chưa lưu được: ${messageOf(saveError)}`);
+    }
+  }
+
+  async function selectQuizAnswer(index) {
+    const run = result;
+    if (busy || run?.type !== "quiz" || run.selected !== null) return;
+    const answerKey = `${run.quizId || run.runId}:${run.index}`;
+    if (answeringQuestionRef.current === answerKey) return;
+    answeringQuestionRef.current = answerKey;
+    const question = run.questions[run.index];
+    const responses = [...(run.responses || Array(run.questions.length).fill(null))];
+    const confidenceByQuestion = [
+      ...(run.confidenceByQuestion || Array(run.questions.length).fill(0.75)),
+    ];
+    confidenceByQuestion[run.index] = run.confidence;
+    responses[run.index] = index;
+    setResult({
+      ...run,
+      selected: index,
+      responses,
+      confidenceByQuestion,
+      score: run.score + (index === question.answer ? 1 : 0),
+    });
+    if (!run.quizId) return;
+
+    setBusy(true);
+    setError("");
+    try {
+      await recordQuizAnswer(user.uid, run.quizId, run.index, index, run.confidence);
+    } catch (err) {
+      setError(`Đáp án đã ghi nhận trong phiên này nhưng chưa lưu được tiến độ khái niệm: ${messageOf(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function nextQuizQuestion() {
     // Chuyển câu tiếp theo; đến câu cuối thì lưu điểm và đánh dấu bài đã hoàn thành.
     const run = result;
     if (run.index + 1 < run.questions.length) {
-      setResult({ ...run, index: run.index + 1, selected: null });
+      setResult({ ...run, index: run.index + 1, selected: null, confidence: 0.75 });
       return;
     }
     const score = run.score;
@@ -616,9 +714,23 @@ export default function StudyWorkspace({ page, user, onBack }) {
         text: `Hoàn thành quiz "${run.title}" – ${score}/${run.questions.length}`,
       };
       if (run.quizId) {
+        for (const [questionIndex, selectedIndex] of (run.responses || []).entries()) {
+          if (selectedIndex === null) continue;
+          try {
+            await recordQuizAnswer(
+              user.uid,
+              run.quizId,
+              questionIndex,
+              selectedIndex,
+              run.confidenceByQuestion?.[questionIndex] ?? 0.75,
+            );
+          } catch (progressError) {
+            setError(`Quiz đang lưu tiến độ khái niệm: ${messageOf(progressError)}`);
+          }
+        }
         await updateQuizResult(user.uid, run.quizId, score, run.questions.length, activity);
       } else {
-        await saveStudyItem(
+        const quizId = await saveStudyItem(
           user.uid,
           "quizzes",
           {
@@ -627,9 +739,24 @@ export default function StudyWorkspace({ page, user, onBack }) {
             score,
             total: run.questions.length,
             completed: true,
+            mode: run.mode,
           },
           activity,
         );
+        for (const [questionIndex, selectedIndex] of (run.responses || []).entries()) {
+          if (selectedIndex === null) continue;
+          try {
+            await recordQuizAnswer(
+              user.uid,
+              quizId,
+              questionIndex,
+              selectedIndex,
+              run.confidenceByQuestion?.[questionIndex] ?? 0.75,
+            );
+          } catch (progressError) {
+            setError(`Quiz đã lưu nhưng chưa cập nhật được tiến độ khái niệm: ${messageOf(progressError)}`);
+          }
+        }
       }
     } catch (err) {
       setError(`Quiz đã hoàn thành nhưng chưa lưu được điểm: ${messageOf(err)}`);
@@ -741,7 +868,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
                 <span>Mức giải thích</span>
                 <select
                   value={explanationLevel}
-                  onChange={(event) => setExplanationLevel(event.target.value)}
+                  onChange={(event) => changeExplanationLevel(event.target.value)}
                   disabled={chatBusy}
                   aria-label="Chọn mức độ giải thích của gia sư AI"
                 >
@@ -859,6 +986,32 @@ export default function StudyWorkspace({ page, user, onBack }) {
               <>
                 <p className="sw-counter">Câu {result.index + 1}/{result.questions.length}</p>
                 <h2><MathText inline>{result.questions[result.index].q}</MathText></h2>
+                <fieldset className="sw-confidence" disabled={result.selected !== null || busy}>
+                  <legend>Trước khi chọn đáp án, bạn tự tin mức nào?</legend>
+                  <div>
+                    {[
+                      { value: 0.35, label: "Chưa chắc" },
+                      { value: 0.75, label: "Khá chắc" },
+                      { value: 1.15, label: "Rất chắc" },
+                    ].map((option) => (
+                      <button
+                        type="button"
+                        key={option.value}
+                        aria-pressed={result.confidence === option.value}
+                        className={result.confidence === option.value ? "selected" : ""}
+                        onClick={() =>
+                          setResult((current) =>
+                            current?.type === "quiz" && current.selected === null
+                              ? { ...current, confidence: option.value }
+                              : current,
+                          )
+                        }
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
                 <div className="sw-options">
                   {result.questions[result.index].options.map((option, index) => (
                     <button
@@ -874,13 +1027,7 @@ export default function StudyWorkspace({ page, user, onBack }) {
                               ? "incorrect"
                               : ""
                       }
-                      onClick={() =>
-                        setResult({
-                          ...result,
-                          selected: index,
-                          score: result.score + (index === result.questions[result.index].answer ? 1 : 0),
-                        })
-                      }
+                      onClick={() => selectQuizAnswer(index)}
                     >
                       {String.fromCharCode(65 + index)}. <MathText inline>{option}</MathText>
                     </button>
@@ -888,6 +1035,9 @@ export default function StudyWorkspace({ page, user, onBack }) {
                 </div>
                 {result.selected !== null && (
                   <>
+                    <p className="sw-confidence-note">
+                      Đã ghi nhận mức tự tin để điều chỉnh lịch ôn và độ khó cho phù hợp.
+                    </p>
                     <p className="sw-explain">
                       💡 <MathText inline>{result.questions[result.index].explain || "Hãy ghi nhớ ý chính của câu hỏi này."}</MathText>
                     </p>
@@ -955,6 +1105,16 @@ export default function StudyWorkspace({ page, user, onBack }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              {page === "summary" && (
+                <button
+                  type="button"
+                  className="sw-secondary"
+                  disabled={busy || uploading || !draftLoaded}
+                  onClick={(event) => submitStudyAction(event, "assessment")}
+                >
+                  Kiểm tra đầu vào (5 câu)
+                </button>
               )}
               <button type="submit" disabled={busy || uploading || !draftLoaded}>{busy ? "AI đang xử lý…" : page === "summary" ? "Tóm tắt tài liệu" : page === "flashcards" ? "Tạo flashcard" : "Tạo đề luyện tập"}</button>
             </form>
@@ -1047,4 +1207,10 @@ const CSS = `
 .sw-chat-image-hint { color:#8994b8; font-size:11px; }
 .sw-draft-status { margin:-17px 0 22px; color:#8792b7; font-size:12px; }
 @media(max-width:600px) { .sw-chat-form { grid-template-columns:1fr; }.sw-chat-form-actions { grid-column:1; justify-content:space-between; }.sw-chat-form textarea,.sw-chat-image-hint { grid-column:1; } }
+.sw-confidence { margin:18px 0 0; padding:10px 12px 12px; border:1px solid rgba(255,255,255,.1); border-radius:12px; }
+.sw-confidence legend { padding:0 6px; color:#c7d2fe; font-size:12px; }
+.sw-confidence > div { display:flex; flex-wrap:wrap; gap:8px; }
+.sw-confidence button { padding:7px 10px; font-size:12px; }
+.sw-confidence button.selected { border-color:#a78bfa; background:rgba(139,92,246,.25); }
+.sw-confidence-note { margin:10px 0; color:#a5b4fc; font-size:11px; }
 `;

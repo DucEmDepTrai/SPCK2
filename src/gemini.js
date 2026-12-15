@@ -491,7 +491,11 @@ export async function tutorChat(
   history = [],
   source = [],
   onChunk,
-  { explanationLevel = "normal" } = {},
+  {
+    explanationLevel = "normal",
+    learningStyle = "mixed",
+    weakConcepts = [],
+  } = {},
 ) {
   // Dùng câu hỏi gần nhất để tìm bằng chứng, giữ lịch sử hội thoại cho phần diễn giải.
   const context = history
@@ -507,9 +511,20 @@ export async function tutorChat(
     normal: "Mức vừa phải: cân bằng giữa dễ hiểu và chính xác, giải thích thuật ngữ mới khi xuất hiện.",
     deep: "Mức chuyên sâu: giải thích cơ chế, điều kiện áp dụng và quan hệ giữa các khái niệm; vẫn trình bày mạch lạc.",
   }[explanationLevel] || "Mức vừa phải: cân bằng giữa dễ hiểu và chính xác, giải thích thuật ngữ mới khi xuất hiện.";
+  const learningStyleInstructions = {
+    mixed: "Kết hợp lời giải thích, ví dụ và công thức khi phù hợp.",
+    examples: "Ưu tiên bắt đầu bằng một ví dụ gần gũi, rồi rút ra quy tắc hoặc khái niệm.",
+    visual: "Ưu tiên bảng, sơ đồ chữ ngắn hoặc các bước có cấu trúc khi chúng giúp làm rõ ý.",
+    formulas: "Ưu tiên nêu công thức, giải thích ký hiệu và điều kiện áp dụng; thêm ví dụ ngắn để minh họa.",
+  }[learningStyle] || "Kết hợp lời giải thích, ví dụ và công thức khi phù hợp.";
+  const weakConceptInstruction = weakConcepts.length
+    ? `Nếu câu hỏi liên quan các khái niệm học sinh đang củng cố (${weakConcepts.join(", ")}), ` +
+      `hãy giải thích nền tảng hơn, nêu một bước kiểm tra hiểu và không giả định học sinh đã nắm chắc. `
+    : "";
   const prompt =
     `Bạn là gia sư AI thân thiện, giải thích bằng tiếng Việt và khuyến khích học sinh tự suy luận. ` +
-      `${levelInstructions} Trả lời ngắn gọn, tối đa 5-6 câu trừ khi học sinh yêu cầu chi tiết. ` +
+      `${levelInstructions} ${learningStyleInstructions} ${weakConceptInstruction}` +
+      `Trả lời ngắn gọn, tối đa 5-6 câu trừ khi học sinh yêu cầu chi tiết. ` +
       `Khi giải bài tập, gợi ý từng bước trước và chỉ đưa đáp án cuối cùng khi học sinh yêu cầu. ` +
       `Dùng ví dụ đời thường phù hợp với học sinh Việt Nam khi hữu ích; viết công thức bằng LaTeX hoặc ký hiệu rõ ràng. ` +
       `Định dạng câu trả lời bằng Markdown: dùng $...$ cho công thức trong dòng và $$...$$ cho công thức đứng riêng; ` +
@@ -616,6 +631,8 @@ function assertValidQuiz(questions, references, count) {
         !item ||
         typeof item.q !== "string" ||
         !item.q.trim() ||
+        typeof item.concept !== "string" ||
+        !item.concept.trim() ||
         !Array.isArray(item.options) ||
         item.options.length !== 4 ||
         item.options.some((option) => typeof option !== "string" || !option.trim()) ||
@@ -631,7 +648,14 @@ function assertValidQuiz(questions, references, count) {
   }
 }
 
-async function generateQuizSet(evidence, references, count) {
+async function generateQuizSet(
+  evidence,
+  references,
+  count,
+  weakConcepts,
+  baselineAssessment,
+  learningStyle,
+) {
   const recallCount = Math.floor(count * 0.4);
   const understandingCount = Math.floor(count * 0.4);
   const applicationCount = count - recallCount - understandingCount;
@@ -639,17 +663,48 @@ async function generateQuizSet(evidence, references, count) {
     ? `Phân bổ mức độ xấp xỉ: ${recallCount} câu nhớ/nhận biết, ${understandingCount} câu hiểu/diễn giải ` +
       `và ${applicationCount} câu vận dụng.`
     : "Vì số câu ít, hãy phân bổ các mức nhớ, hiểu và vận dụng cân bằng nhất có thể.";
+  const normalizedWeakConcepts = weakConcepts
+    .map((concept) => typeof concept === "string" ? { name: concept } : concept)
+    .filter((concept) => concept && typeof concept.name === "string");
+  const weakConceptInstruction = normalizedWeakConcepts.length
+    ? `Ưu tiên khoảng 60% số câu cho các khái niệm cần củng cố sau đây, nếu tài liệu có hỗ trợ: ` +
+      `${normalizedWeakConcepts.map((concept) => concept.name).join(", ")}. ` +
+      `Dùng đúng tên khái niệm trong trường concept; không bịa câu ngoài nguồn. `
+    : "";
+  const reliableMastery = normalizedWeakConcepts
+    .filter((concept) => concept.attempts >= 3 && Number.isFinite(concept.effectiveMastery));
+  const averageMastery = reliableMastery.length
+    ? reliableMastery.reduce((total, concept) => total + concept.effectiveMastery, 0) / reliableMastery.length
+    : null;
+  const adaptiveDifficultyInstruction = averageMastery !== null && averageMastery < 0.4
+    ? "Kết quả trước đó cho thấy một số khái niệm còn yếu; ưu tiên nhận biết, hiểu nền tảng và lời giải từng bước, " +
+      "chỉ dùng ít câu vận dụng khó. "
+    : averageMastery !== null && averageMastery >= 0.6
+      ? "Người học đã có nền tảng tương đối; giữ một số câu cơ bản nhưng tăng câu vận dụng và liên hệ. "
+      : "";
+  const learningStyleInstructions = {
+    mixed: "Lời giải kết hợp diễn giải, ví dụ và công thức khi phù hợp.",
+    examples: "Lời giải ưu tiên ví dụ ngắn trước khi nêu quy tắc.",
+    visual: "Lời giải ưu tiên bảng hoặc trình bày theo bước nếu phù hợp.",
+    formulas: "Lời giải nêu rõ công thức, ký hiệu và điều kiện áp dụng khi cần.",
+  }[learningStyle] || "Lời giải kết hợp diễn giải, ví dụ và công thức khi phù hợp.";
+  const assessmentInstruction = baselineAssessment
+    ? "Đây là bài kiểm tra đầu vào: trải đều câu hỏi qua các phần kiến thức có trong nguồn, " +
+      "ưu tiên câu ngắn để xác định nền tảng ban đầu, không gài bẫy. "
+    : "";
   const result = parseJson(
     await generateText(
       `Tạo tối đa ${count} câu trắc nghiệm bằng tiếng Việt từ nội dung sau. ` +
-        `${difficultyPlan} Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. ` +
+        `${difficultyPlan} ${assessmentInstruction}${weakConceptInstruction}` +
+        `${adaptiveDifficultyInstruction}${learningStyleInstructions} Mỗi câu có đúng 4 lựa chọn, answer là chỉ số từ 0 đến 3. ` +
         `Ba phương án nhiễu phải hợp lý, cùng chủ đề và phản ánh nhầm lẫn phổ biến; tránh lựa chọn vô lý, ` +
         `tránh để đáp án đúng luôn dài nhất hoặc dễ nhận ra nhờ cách diễn đạt. Giải thích đáp án ngắn gọn trong một câu. ` +
         `Nếu nội dung cần công thức, viết LaTeX bằng $...$ hoặc $$...$$; trong chuỗi JSON phải escape mọi dấu gạch chéo ngược ` +
         `của LaTeX thành \\\\ để JSON hợp lệ. ` +
         `Mọi đáp án phải kiểm chứng được từ nguồn; ` +
         `trường source phải là nguyên văn một nhãn nguồn trong ngoặc vuông được cung cấp. ` +
-        `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]"}].`,
+        `Trường concept là tên ngắn, nhất quán của khái niệm được kiểm tra. ` +
+        `Chỉ trả về JSON array theo mẫu [{"q":"câu hỏi","options":["A","B","C","D"],"answer":0,"explain":"giải thích","source":"[tên tài liệu, đoạn 1]","concept":"khái niệm"}].`,
       evidence,
       {
         modelName: summaryModel,
@@ -673,7 +728,7 @@ async function verifyQuizSet(questions, evidence, references, count) {
         `sửa đáp án sai, bỏ câu mơ hồ hoặc lặp ý. Không thêm kiến thức ngoài nguồn. ` +
           `Giữ công thức LaTeX dạng $...$ hoặc $$...$$; trong chuỗi JSON escape mọi dấu gạch chéo ngược của LaTeX ` +
           `thành \\\\ để JSON hợp lệ. ` +
-        `Mỗi câu phải có đúng 4 lựa chọn, answer từ 0 đến 3 và source là nhãn nguồn nguyên văn. ` +
+        `Mỗi câu phải có đúng 4 lựa chọn, answer từ 0 đến 3, source là nhãn nguồn nguyên văn và concept ngắn gọn. ` +
         `Giữ tối đa ${count} câu và chỉ trả về JSON array theo đúng cấu trúc đã cho.\n\n` +
         `CÂU HỎI CẦN KIỂM TRA:\n${JSON.stringify(questions)}`,
       evidence,
@@ -830,7 +885,15 @@ export async function createFlashcards(source, count = DEFAULT_CARD_COUNT) {
 }
 
 // ---------- Trang Quiz ----------
-export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
+export async function createQuiz(
+  source,
+  count = DEFAULT_QUIZ_COUNT,
+  {
+    weakConcepts = [],
+    baselineAssessment = false,
+    learningStyle = "mixed",
+  } = {},
+) {
   // Sinh câu trắc nghiệm dạng JSON rồi kiểm tra cấu trúc, đáp án và nhãn nguồn.
   const sources = normalizeSources(source);
   const needsFullVerification =
@@ -848,7 +911,14 @@ export async function createQuiz(source, count = DEFAULT_QUIZ_COUNT) {
   let targetCount = count;
   while (true) {
     try {
-      const questions = await generateQuizSet(evidence, references, targetCount);
+      const questions = await generateQuizSet(
+        evidence,
+        references,
+        targetCount,
+        weakConcepts,
+        baselineAssessment,
+        learningStyle,
+      );
       const verifiedQuestions = needsFullVerification
         ? await verifyQuizSet(questions, evidence, references, targetCount)
         : questions;

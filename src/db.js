@@ -17,7 +17,16 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import {
+  applyConceptOutcome,
+  assertAcyclicPrerequisites,
+  buildTodayPlan,
+  conceptDocumentId,
+  effectiveMastery,
+  getWeakConcepts,
+} from "./learningProgress";
 import { extractStudyPathSections } from "./studyPath";
+import { buildExamStudyPlan } from "./studyPlan";
 
 // Mọi dữ liệu học tập được phân vùng theo tài khoản: users/{uid}/{collection}.
 const userCollection = (uid, name) => collection(db, "users", uid, name);
@@ -54,6 +63,7 @@ export function subscribeDashboard(uid, onData, onError) {
     ["flashcards", userCollection(uid, "flashcards")],
     ["quizzes", query(userCollection(uid, "quizzes"), orderBy("createdAt", "desc"), limit(5))],
     ["activities", query(userCollection(uid, "activities"), orderBy("createdAt", "desc"), limit(5))],
+    ["conceptProgress", query(userCollection(uid, "conceptProgress"), orderBy("updatedAt", "desc"), limit(100))],
   ];
   const ready = new Set();
   const notifyWhenReady = () => {
@@ -75,6 +85,8 @@ export function subscribeDashboard(uid, onData, onError) {
     (snapshot) => {
       state.dailyGoalMinutes = snapshot.data()?.dailyGoalMinutes;
       state.learningPathProgress = snapshot.data()?.learningPathProgress;
+      state.examPlan = snapshot.data()?.examPlan;
+      state.preferences = snapshot.data()?.preferences;
       ready.add("settings");
       notifyWhenReady();
     },
@@ -96,6 +108,12 @@ function makeDashboardData(data) {
   const dueFlashcards = (data.flashcards || []).filter(
     (card) => !Number.isFinite(card.nextReviewAt) || card.nextReviewAt <= now,
   );
+  const concepts = data.conceptProgress || [];
+  const trackedConcepts = concepts.map((concept) => ({
+    ...concept,
+    effectiveMastery: effectiveMastery(concept, now),
+  }));
+  const weakConcepts = getWeakConcepts(trackedConcepts, now);
   const futureReviewTimes = (data.flashcards || [])
     .map((card) => card.nextReviewAt)
     .filter((time) => Number.isFinite(time) && time > now);
@@ -177,6 +195,56 @@ function makeDashboardData(data) {
       }))
     : [];
   const learningPath = sectionPath.length ? sectionPath : fallbackLearningPath;
+  const summaryChoices = [...(data.summaries || [])]
+    .sort((left, right) => {
+      const time = (value) => value?.toMillis?.() || (Number.isFinite(value) ? value : 0);
+      return time(left.createdAt) - time(right.createdAt);
+    })
+    .map((summary) => ({
+      id: summary.id,
+      title: summary.title || "Ghi chú chưa có tiêu đề",
+      sections: extractStudyPathSections(summary.content),
+    }))
+    .filter((summary) => summary.sections.length);
+  const examDate = data.examPlan?.examDate;
+  const validExamDate = typeof examDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(examDate) &&
+    Number.isFinite(new Date(`${examDate}T00:00:00`).getTime()) &&
+    (() => {
+      const date = new Date(`${examDate}T00:00:00`);
+      return date.getFullYear() === Number(examDate.slice(0, 4)) &&
+        date.getMonth() + 1 === Number(examDate.slice(5, 7)) &&
+        date.getDate() === Number(examDate.slice(8, 10));
+    })();
+  const validExamMinutes = Number.isInteger(data.examPlan?.dailyMinutes) &&
+    data.examPlan.dailyMinutes >= 5 &&
+    data.examPlan.dailyMinutes <= 600;
+  const examPlan = validExamDate && validExamMinutes
+    ? data.examPlan
+    : null;
+  const examSchedule = examPlan
+    ? buildExamStudyPlan({
+        ...examPlan,
+        summaries: summaryChoices,
+        completedTaskIds: examPlan.completedTaskIds,
+        now,
+      })
+    : null;
+  const todayPlan = buildTodayPlan({
+    dueCards: dueFlashcards,
+    concepts: trackedConcepts,
+    learningPath,
+    conceptPrerequisites: data.preferences?.conceptPrerequisites || {},
+    now,
+  });
+  const hourTotals = new Map();
+  for (const day of data.studyDays || []) {
+    for (const [hour, minutes] of Object.entries(day.hourlyMinutes || {})) {
+      hourTotals.set(hour, (hourTotals.get(hour) || 0) + (Number(minutes) || 0));
+    }
+  }
+  const typicalStudyHour = [...hourTotals.entries()]
+    .sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
 
   return {
     stats: [
@@ -224,8 +292,17 @@ function makeDashboardData(data) {
           : 15,
     },
     dueFlashcards: dueFlashcards.length,
+    dueCards: dueFlashcards,
     nextReviewAt: futureReviewTimes.length ? Math.min(...futureReviewTimes) : null,
     learningPath,
+    summaryChoices,
+    examPlan,
+    examSchedule,
+    concepts: trackedConcepts,
+    weakConcepts,
+    todayPlan,
+    preferences: data.preferences || null,
+    typicalStudyHour,
     activities: (data.activities || []).map((activity) => ({
       icon: activity.icon,
       text: activity.text,
@@ -275,6 +352,66 @@ export async function updateQuizResult(uid, id, score, total, activity) {
   await batch.commit();
 }
 
+export async function recordQuizAnswer(uid, quizId, questionIndex, selectedIndex, confidence = 1) {
+  if (
+    typeof quizId !== "string" ||
+    !quizId ||
+    !Number.isInteger(questionIndex) ||
+    questionIndex < 0 ||
+    !Number.isInteger(selectedIndex) ||
+    selectedIndex < 0 ||
+    selectedIndex > 3 ||
+    !Number.isFinite(confidence) ||
+    confidence < 0.25 ||
+    confidence > 1.25
+  ) {
+    throw new Error("Thông tin câu trả lời quiz không hợp lệ.");
+  }
+  const quizRef = doc(db, "users", uid, "quizzes", quizId);
+  const now = Date.now();
+  await runTransaction(db, async (transaction) => {
+    const quizSnapshot = await transaction.get(quizRef);
+    if (!quizSnapshot.exists()) throw new Error("Bài quiz không còn tồn tại.");
+    const quiz = quizSnapshot.data();
+    const question = quiz.questions?.[questionIndex];
+    if (!question || selectedIndex >= question.options?.length) {
+      throw new Error("Câu trả lời không khớp với bài quiz.");
+    }
+    const responses = quiz.responses || {};
+    if (Object.prototype.hasOwnProperty.call(responses, questionIndex)) return;
+
+    const correct = selectedIndex === question.answer;
+    const conceptName = typeof question.concept === "string" ? question.concept.trim() : "";
+    const conceptId = conceptName
+      ? question.conceptId || conceptDocumentId(conceptName, question.sourceTitle || quiz.title)
+      : "";
+    let conceptRef;
+    let conceptSnapshot;
+    if (conceptId) {
+      conceptRef = doc(db, "users", uid, "conceptProgress", conceptId);
+      conceptSnapshot = await transaction.get(conceptRef);
+    }
+
+    transaction.update(quizRef, {
+      [`responses.${questionIndex}`]: { selectedIndex, correct, confidence, answeredAt: now },
+    });
+    if (conceptRef) {
+      const progress = applyConceptOutcome(conceptSnapshot.data(), { correct, confidence, now });
+      transaction.set(
+        conceptRef,
+        {
+          id: conceptId,
+          name: conceptName,
+          sourceTitle: question.sourceTitle || quiz.title || "",
+          ...progress,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+  });
+}
+
 export async function reviewFlashcard(uid, id, rating = "good") {
   const intervals = {
     again: () => 10 / (24 * 60),
@@ -286,20 +423,46 @@ export async function reviewFlashcard(uid, id, rating = "good") {
   if (!getInterval) throw new Error("Mức đánh giá flashcard không hợp lệ.");
 
   const cardRef = doc(db, "users", uid, "flashcards", id);
+  const now = Date.now();
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(cardRef);
     if (!snapshot.exists()) throw new Error("Flashcard không còn tồn tại.");
-    const previousInterval = Number.isFinite(snapshot.data().reviewIntervalDays)
-      ? snapshot.data().reviewIntervalDays
+    const card = snapshot.data();
+    const previousInterval = Number.isFinite(card.reviewIntervalDays)
+      ? card.reviewIntervalDays
       : 0;
     const reviewIntervalDays = getInterval(previousInterval);
-    const now = Date.now();
+    const conceptName = typeof card.concept === "string" ? card.concept.trim() : "";
+    const conceptId = conceptName
+      ? card.conceptId || conceptDocumentId(conceptName, card.sourceTitle)
+      : "";
+    let conceptRef;
+    let conceptSnapshot;
+    if (conceptId) {
+      conceptRef = doc(db, "users", uid, "conceptProgress", conceptId);
+      conceptSnapshot = await transaction.get(conceptRef);
+    }
     transaction.update(cardRef, {
       reviewCount: increment(1),
       reviewIntervalDays,
       nextReviewAt: now + reviewIntervalDays * 24 * 60 * 60 * 1000,
       lastReviewedAt: now,
     });
+    if (conceptRef) {
+      const correct = rating !== "again";
+      const confidence = rating === "hard" ? 0.6 : rating === "easy" ? 1.2 : 1;
+      transaction.set(
+        conceptRef,
+        {
+          id: conceptId,
+          name: conceptName,
+          sourceTitle: card.sourceTitle || "",
+          ...applyConceptOutcome(conceptSnapshot.data(), { correct, confidence, now }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
     return {
       reviewIntervalDays,
       nextReviewAt: now + reviewIntervalDays * 24 * 60 * 60 * 1000,
@@ -360,9 +523,10 @@ export function subscribeChatHistory(uid, onData, onError) {
 export async function recordStudyMinute(uid) {
   // Tăng bộ đếm phút học của ngày hiện tại, tạo bản ghi nếu chưa có.
   const key = dayKey(new Date());
+  const hour = String(new Date().getHours()).padStart(2, "0");
   await setDoc(
     doc(db, "users", uid, "studyDays", key),
-    { minutes: increment(1), updatedAt: serverTimestamp() },
+    { minutes: increment(1), [`hourlyMinutes.${hour}`]: increment(1), updatedAt: serverTimestamp() },
     { merge: true },
   );
 }
@@ -376,6 +540,130 @@ export async function saveDailyGoal(uid, minutes) {
     { dailyGoalMinutes: minutes, updatedAt: serverTimestamp() },
     { merge: true },
   );
+}
+
+export async function saveStudyPreferences(uid, updates) {
+  if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+    throw new Error("Tùy chọn học tập không hợp lệ.");
+  }
+  const allowedFields = new Set([
+    "explanationLevel",
+    "learningStyle",
+    "reminderEnabled",
+    "reminderTime",
+    "conceptPrerequisites",
+  ]);
+  if (Object.keys(updates).some((field) => !allowedFields.has(field))) {
+    throw new Error("Có tùy chọn học tập không được hỗ trợ.");
+  }
+  const allowedLevels = ["simple", "normal", "deep"];
+  const allowedStyles = ["mixed", "examples", "visual", "formulas"];
+  if (
+    (updates.explanationLevel !== undefined && !allowedLevels.includes(updates.explanationLevel)) ||
+    (updates.learningStyle !== undefined && !allowedStyles.includes(updates.learningStyle)) ||
+    (updates.reminderEnabled !== undefined && typeof updates.reminderEnabled !== "boolean") ||
+    (updates.reminderTime !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(updates.reminderTime))
+  ) {
+    throw new Error("Mức giải thích, phong cách học hoặc giờ nhắc không hợp lệ.");
+  }
+  if (updates.conceptPrerequisites !== undefined) {
+    assertAcyclicPrerequisites(updates.conceptPrerequisites);
+  }
+
+  const settingsRef = doc(db, "users", uid, "settings", "study");
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(settingsRef);
+    const current = snapshot.data()?.preferences || {};
+    transaction.set(
+      settingsRef,
+      {
+        preferences: { ...current, ...updates },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  });
+}
+
+export async function saveExamPlan(uid, { examDate, dailyMinutes, summaryIds }) {
+  const date = new Date(`${examDate}T00:00:00`);
+  const validCalendarDate = Number.isFinite(date.getTime()) &&
+    date.getFullYear() === Number(examDate?.slice(0, 4)) &&
+    date.getMonth() + 1 === Number(examDate?.slice(5, 7)) &&
+    date.getDate() === Number(examDate?.slice(8, 10));
+  if (
+    typeof examDate !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(examDate) ||
+    !validCalendarDate ||
+    !Number.isInteger(dailyMinutes) ||
+    dailyMinutes < 5 ||
+    dailyMinutes > 600 ||
+    !Array.isArray(summaryIds) ||
+    !summaryIds.length ||
+    summaryIds.some((id) => typeof id !== "string" || !id.trim())
+  ) {
+    throw new Error("Ngày thi, thời gian học và tài liệu đã chọn chưa hợp lệ.");
+  }
+  const settingsRef = doc(db, "users", uid, "settings", "study");
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(settingsRef);
+    const previous = snapshot.data()?.examPlan;
+    const samePlan = previous?.examDate === examDate &&
+      Array.isArray(previous.summaryIds) &&
+      previous.summaryIds.length === summaryIds.length &&
+      previous.summaryIds.every((id) => summaryIds.includes(id));
+    transaction.set(
+      settingsRef,
+      {
+        examPlan: {
+          examDate,
+          dailyMinutes,
+          summaryIds,
+          completedTaskIds: samePlan && Array.isArray(previous.completedTaskIds)
+            ? previous.completedTaskIds
+            : [],
+          updatedAt: serverTimestamp(),
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  });
+}
+
+export async function setExamPlanTaskCompleted(uid, taskId, completed) {
+  if (
+    typeof taskId !== "string" ||
+    !taskId.trim() ||
+    taskId.length > 200 ||
+    typeof completed !== "boolean"
+  ) {
+    throw new Error("Bước trong kế hoạch thi không hợp lệ.");
+  }
+  const settingsRef = doc(db, "users", uid, "settings", "study");
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(settingsRef);
+    const plan = snapshot.data()?.examPlan;
+    if (!plan || !Array.isArray(plan.summaryIds)) {
+      throw new Error("Chưa có kế hoạch ôn tập cho kỳ thi.");
+    }
+    const completedTaskIds = new Set(
+      Array.isArray(plan.completedTaskIds) ? plan.completedTaskIds : [],
+    );
+    if (completed) completedTaskIds.add(taskId);
+    else completedTaskIds.delete(taskId);
+    transaction.set(
+      settingsRef,
+      {
+        examPlan: {
+          ...plan,
+          completedTaskIds: [...completedTaskIds],
+          updatedAt: serverTimestamp(),
+        },
+      },
+      { merge: true },
+    );
+  });
 }
 
 export async function setLearningPathStepCompleted(uid, summaryId, sectionId, completed) {
