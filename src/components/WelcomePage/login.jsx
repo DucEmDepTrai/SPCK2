@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 // Biểu mẫu đăng nhập/đăng ký; việc xác thực thật được truyền vào qua props.
-export default function Login({ onBack, onSubmit, onGoogle }) {
+export default function Login({ onBack, onSubmit, onGoogle, onResetPassword }) {
   const [mode, setMode] = useState("login"); // "login" | "register"
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [showPw, setShowPw] = useState(false);
@@ -50,7 +50,7 @@ export default function Login({ onBack, onSubmit, onGoogle }) {
     // Ủy quyền luồng đăng nhập Google cho Firebase thông qua callback.
     setNotice("");
     if (!onGoogle) {
-      setNotice("Chưa nối Google: hãy truyền hàm onGoogle vào <Login />.");
+      setError("Chưa thể đăng nhập bằng Google lúc này, bạn thử lại hoặc dùng email nhé.");
       return;
     }
     try {
@@ -58,6 +58,28 @@ export default function Login({ onBack, onSubmit, onGoogle }) {
       await onGoogle();
     } catch (err) {
       setError(err?.message || "Không đăng nhập được bằng Google.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    setNotice("");
+    setError("");
+    if (!/^\S+@\S+\.\S+$/.test(form.email)) {
+      setError("Nhập email hợp lệ để nhận liên kết đặt lại mật khẩu.");
+      return;
+    }
+    if (!onResetPassword) {
+      setError("Chưa thể gửi email đặt lại mật khẩu lúc này.");
+      return;
+    }
+    try {
+      setLoading(true);
+      await onResetPassword(form.email);
+      setNotice("Nếu email này đã đăng ký, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.");
+    } catch (err) {
+      setError(err?.message || "Không gửi được email đặt lại mật khẩu, vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
@@ -126,9 +148,9 @@ export default function Login({ onBack, onSubmit, onGoogle }) {
           </label>
 
           {!isRegister && (
-            <a href="#" className="lg-forgot" onClick={(e) => e.preventDefault()}>
+            <button type="button" className="lg-forgot" onClick={handleResetPassword} disabled={loading}>
               Quên mật khẩu?
-            </a>
+            </button>
           )}
 
           {error && <p className="lg-error" role="alert">{error}</p>}
@@ -291,11 +313,17 @@ const CSS = `
 .lg-forgot {
   display: inline-block;
   margin: -4px 0 14px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: #a5b4fc;
+  font: inherit;
   font-size: 13.5px;
   text-decoration: none;
+  cursor: pointer;
 }
 .lg-forgot:hover { text-decoration: underline; }
+.lg-forgot:disabled { opacity: 0.6; cursor: default; }
 
 .lg-error, .lg-notice {
   margin: 0 0 14px;

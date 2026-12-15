@@ -2,44 +2,50 @@ import { useState } from "react";
 import "./header.css";
 
 const LINKS = [
-  { href: "/", label: "Tổng quan" },
-  { href: "/chat", label: "AI Chat" },
-  { href: "/summary", label: "Tóm tắt" },
-  { href: "/flashcards", label: "Flashcard" },
-  { href: "/quiz", label: "Quiz" },
+  { href: "#features", label: "Tính năng" },
+  { href: "#how-it-works", label: "Cách hoạt động" },
+  { href: "#faq", label: "Câu hỏi thường gặp" },
 ];
 
-// Thanh điều hướng landing page; onFeature để App đổi trang mà không tải lại web.
-export default function Header({ onFeature }) {
+export default function Header({ onLogin, onStart }) {
   const [open, setOpen] = useState(false);
+
+  const closeMenu = () => setOpen(false);
 
   return (
     <header className="header">
       <div className="header-inner">
-        <a href="/" className="header-logo">
-          Student<span>AI</span>
+        <a href="/" className="header-logo" onClick={closeMenu} aria-label="StudyAI, trang chủ">
+          Study<span>AI</span>
         </a>
 
-        <nav className={open ? "header-nav open" : "header-nav"}>
-          {LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              onClick={(event) => {
-                if (link.href !== "/" && onFeature) {
-                  event.preventDefault();
-                  setOpen(false);
-                  onFeature(link.href.slice(1));
-                }
-              }}
-            >
-              {link.label}
-            </a>
-          ))}
-        </nav>
+        <div className={`header-menu${open ? " open" : ""}`} id="primary-navigation">
+          <nav className="header-nav" aria-label="Điều hướng chính">
+            {LINKS.map((link) => (
+              <a key={link.href} href={link.href} onClick={closeMenu}>
+                {link.label}
+              </a>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <button type="button" className="header-login" onClick={() => { closeMenu(); onLogin(); }}>
+              Đăng nhập
+            </button>
+            <button type="button" className="header-cta" onClick={() => { closeMenu(); onStart(); }}>
+              Dùng thử miễn phí
+            </button>
+          </div>
+        </div>
 
-        <button className="header-btn" onClick={() => setOpen(!open)} aria-label="Mở menu">
-          {open ? "✕" : "☰"}
+        <button
+          className="header-toggle"
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          aria-label={open ? "Đóng menu" : "Mở menu"}
+          aria-expanded={open}
+          aria-controls="primary-navigation"
+        >
+          <span aria-hidden="true">{open ? "✕" : "☰"}</span>
         </button>
       </div>
     </header>

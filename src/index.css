@@ -1,0 +1,89 @@
+html {
+  scroll-behavior: smooth;
+  background: #0a0d1a;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: #0a0d1a;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+::selection {
+  color: #fff;
+  background: #6558d8;
+}
+
+.app-loading,
+.app-auth-error {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: #0a0d1a;
+  color: #e8e8f4;
+  text-align: center;
+}
+
+.app-loading-logo {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+.app-loading-logo span {
+  color: #a5b4fc;
+}
+
+.app-loading-message,
+.app-auth-error p {
+  margin: 0;
+  color: #a1a8c0;
+  font-size: 14px;
+}
+
+.app-loading-indicator {
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(165, 180, 252, 0.25);
+  border-top-color: #a5b4fc;
+  border-radius: 50%;
+  animation: app-spin 0.8s linear infinite;
+}
+
+.app-auth-error button {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(165, 180, 252, 0.35);
+  border-radius: 10px;
+  color: #f5f4ff;
+  background: rgba(165, 180, 252, 0.12);
+  cursor: pointer;
+}
+
+@keyframes app-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .app-loading-indicator {
+    animation: none;
+  }
+}

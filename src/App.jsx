@@ -13,7 +13,7 @@ import {
   setLearningPathStepCompleted,
   subscribeDashboard,
 } from "./db";
-import { auth, loginWithGoogle, loginWithEmail, registerWithEmail, logout } from "./firebase";
+import { auth, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, logout } from "./firebase";
 
 // Chọn nội dung sau đăng nhập và đăng ký lắng nghe dữ liệu Dashboard.
 function AuthenticatedApp({ user, page, setPage }) {
@@ -121,8 +121,24 @@ const App = () => {
     );
   }, []);
 
-  if (checking) return null;
-  if (authError && !user) return <p role="alert">{authError}</p>;
+  if (checking) {
+    return (
+      <main className="app-loading" role="status" aria-live="polite">
+        <div className="app-loading-logo">Study<span>AI</span></div>
+        <span className="app-loading-indicator" aria-hidden="true" />
+        <p className="app-loading-message">Đang chuẩn bị không gian học tập…</p>
+      </main>
+    );
+  }
+  if (authError && !user) {
+    return (
+      <main className="app-auth-error">
+        <div className="app-loading-logo">Study<span>AI</span></div>
+        <p role="alert">{authError}</p>
+        <button type="button" onClick={() => window.location.reload()}>Thử lại</button>
+      </main>
+    );
+  }
 
   // Đã đăng nhập: hiện Dashboard
   if (user) {
@@ -134,6 +150,7 @@ const App = () => {
       <Login
         onBack={() => setPage("welcome")}
         onGoogle={loginWithGoogle}
+        onResetPassword={resetPassword}
         onSubmit={({ mode, name, email, password }) =>
           mode === "register" ? registerWithEmail(name, email, password) : loginWithEmail(email, password)
         }
@@ -143,10 +160,8 @@ const App = () => {
 
   return (
     <div>
-      <Header onFeature={openLogin} />
-      <main>
-        <Welcome onStart={() => openLogin()} onFeature={openLogin} />
-      </main>
+      <Header onLogin={() => openLogin()} onStart={() => openLogin()} />
+      <Welcome onStart={() => openLogin()} onFeature={openLogin} />
     </div>
   );
 };

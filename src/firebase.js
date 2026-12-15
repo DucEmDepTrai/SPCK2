@@ -7,6 +7,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   updateProfile,
   signOut,
 } from "firebase/auth";
@@ -44,13 +45,13 @@ function toVietnamese(err) {
     "auth/popup-closed-by-user": "Bạn đã đóng cửa sổ đăng nhập Google.",
     "auth/cancelled-popup-request": "Bạn đã đóng cửa sổ đăng nhập Google.",
     "auth/popup-blocked": "Trình duyệt đang chặn cửa sổ bật lên, hãy cho phép rồi thử lại.",
-    "auth/invalid-credential": "Email hoặc mật khẩu không đúng.",
+    "auth/invalid-credential": "Email hoặc mật khẩu chưa đúng.",
     "auth/user-not-found": "Email hoặc mật khẩu không đúng.",
     "auth/wrong-password": "Email hoặc mật khẩu không đúng.",
-    "auth/email-already-in-use": "Email này đã được đăng ký.",
-    "auth/weak-password": "Mật khẩu quá yếu, cần ít nhất 6 ký tự.",
+    "auth/email-already-in-use": "Email này đã có tài khoản, hãy đăng nhập.",
+    "auth/weak-password": "Mật khẩu cần ít nhất 6 ký tự.",
     "auth/invalid-email": "Email chưa đúng định dạng.",
-    "auth/too-many-requests": "Bạn thử quá nhiều lần, vui lòng đợi một lúc rồi thử lại.",
+    "auth/too-many-requests": "Bạn thử quá nhiều lần, hãy chờ vài phút rồi thử lại.",
     "auth/network-request-failed": "Mất kết nối mạng, vui lòng thử lại.",
     "auth/unauthorized-domain": "Tên miền này chưa được cho phép trong Firebase (Authorized domains).",
     "auth/operation-not-allowed": "Chưa bật phương thức đăng nhập này trong Firebase.",
@@ -72,6 +73,9 @@ export const loginWithGoogle = () =>
 
 export const loginWithEmail = (email, password) =>
   run(async () => (await signInWithEmailAndPassword(auth, email, password)).user);
+
+export const resetPassword = (email) =>
+  run(async () => sendPasswordResetEmail(auth, email));
 
 export const registerWithEmail = (name, email, password) =>
   run(async () => {

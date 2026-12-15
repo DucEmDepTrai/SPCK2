@@ -104,7 +104,7 @@ export default function Dashboard({
   stats = EMPTY_STATS,
   weekly = [0, 0, 0, 0, 0, 0, 0],
   dayLabels = DAY_LABELS,
-  goal = { done: 0, target: 120 },
+  goal = { done: 0, target: 15 },
   activities = [],
   streak = 0,
   dueFlashcards = 0,
@@ -128,6 +128,9 @@ export default function Dashboard({
 
   const displayName = user.displayName || user.name || user.email || "Bạn";
   const firstName = displayName.split(" ").filter(Boolean).slice(-1)[0] || displayName;
+  const hasStartedLearning =
+    activities.length > 0 || stats.some(({ value }) => !["0", "0 phút", "—"].includes(value));
+  const isNewLearner = !loading && !unavailable && !hasStartedLearning;
 
   const max = Math.max(...weekly, 1);
   const todayIdx = weekly.length - 1;
@@ -287,19 +290,56 @@ export default function Dashboard({
 
         {error && <p className="db-error" role="alert">{error}</p>}
 
-        {/* Thẻ thống kê */}
-        <section className="db-stats">
-          {stats.map((s) => (
-            <div key={s.label} className="db-stat">
-              <span className="db-stat-icon"><DashboardIcon name={s.icon} /></span>
-              <div className="db-stat-value">{loading || unavailable ? "—" : s.value}</div>
-              <div className="db-stat-label">{s.label}</div>
-              <div className="db-stat-note">
-                {loading ? "Đang tải dữ liệu của bạn…" : unavailable ? "Dữ liệu chưa khả dụng." : s.note}
-              </div>
-            </div>
-          ))}
+        {/* Lối tắt đặt ngay dưới lời chào để người mới có thể bắt đầu nhanh. */}
+        <section aria-label="Bắt đầu học">
+          <h2 className="db-title">Bắt đầu học</h2>
+          <div className="db-shortcuts">
+            {SHORTCUTS.map((s) => (
+              <a key={s.href} href={s.href} className="db-short" onClick={go(s.href)} style={{ "--c": s.color }}>
+                <span className="db-short-icon"><DashboardIcon name={s.icon} /></span>
+                <div>
+                  <h3>{s.title}</h3>
+                  <p>{s.desc}</p>
+                </div>
+                <span className="db-arrow">→</span>
+              </a>
+            ))}
+          </div>
         </section>
+
+        {isNewLearner ? (
+          <section className="db-onboarding" aria-labelledby="db-onboarding-title">
+            <div>
+              <p className="db-feature-kicker">LỘ TRÌNH KHỞI ĐẦU</p>
+              <h2 id="db-onboarding-title">Bắt đầu trong 3 bước</h2>
+              <p>Chọn một cách bắt đầu, StudyAI sẽ giúp bạn đi tiếp từ đó.</p>
+            </div>
+            <ol>
+              <li><span>1</span><a href="/summary" onClick={go("/summary")}>Tải tài liệu đầu tiên</a></li>
+              <li><span>2</span><a href="/flashcards" onClick={go("/flashcards")}>Tạo bộ flashcard</a></li>
+              <li><span>3</span><a href="/quiz" onClick={go("/quiz")}>Làm quiz đầu tiên</a></li>
+            </ol>
+          </section>
+        ) : (
+          <section className="db-stats" aria-label="Thống kê học tập">
+            {stats.map((s) => (
+              <div key={s.label} className="db-stat">
+                <span className="db-stat-icon"><DashboardIcon name={s.icon} /></span>
+                <div className="db-stat-value">{loading || unavailable ? "—" : s.value}</div>
+                <div className="db-stat-label">{s.label}</div>
+                <div className="db-stat-note">
+                  {loading ? "Đang tải dữ liệu của bạn…" : unavailable ? "Dữ liệu chưa khả dụng." : (
+                    s.icon === "clock" && !goal.done
+                      ? <a href="/chat" onClick={go("/chat")}>Bắt đầu phiên học đầu tiên</a>
+                      : s.icon === "quiz" && s.value === "—"
+                        ? <a href="/quiz" onClick={go("/quiz")}>Làm quiz đầu tiên</a>
+                        : s.note
+                  )}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
 
         {/* Biểu đồ + mục tiêu */}
         <section className="db-row">
@@ -548,15 +588,18 @@ export default function Dashboard({
                   </button>
                   {roomError && <p className="db-share-notice" role="alert">{roomError}</p>}
                   {challengeLink && (
-                    <div className="db-challenge-link">
-                      <input
-                        aria-label="Liên kết phòng học trực tiếp"
-                        readOnly
-                        value={challengeLink}
-                        onFocus={(event) => event.target.select()}
-                      />
-                      <button type="button" onClick={copyStudyChallenge}>Sao chép</button>
-                    </div>
+                    <>
+                      <div className="db-challenge-link">
+                        <input
+                          aria-label="Liên kết phòng học trực tiếp"
+                          readOnly
+                          value={challengeLink}
+                          onFocus={(event) => event.target.select()}
+                        />
+                        <button type="button" onClick={copyStudyChallenge}>Sao chép</button>
+                      </div>
+                      <small className="db-feature-sub">Rủ 1 bạn học chung, cả hai cùng giữ streak.</small>
+                    </>
                   )}
                   {shareNotice && <p className="db-share-notice" role="status">{shareNotice}</p>}
                   {createdRoomId && (
@@ -568,23 +611,6 @@ export default function Dashboard({
               )}
             </div>
           </article>
-        </section>
-
-        {/* Lối tắt */}
-        <section>
-          <h2 className="db-title">Bắt đầu học</h2>
-          <div className="db-shortcuts">
-            {SHORTCUTS.map((s) => (
-              <a key={s.href} href={s.href} className="db-short" onClick={go(s.href)} style={{ "--c": s.color }}>
-                <span className="db-short-icon"><DashboardIcon name={s.icon} /></span>
-                <div>
-                  <h3>{s.title}</h3>
-                  <p>{s.desc}</p>
-                </div>
-                <span className="db-arrow">→</span>
-              </a>
-            ))}
-          </div>
         </section>
 
         {/* Hoạt động gần đây */}
@@ -696,6 +722,24 @@ const CSS = `
   flex-direction: column;
   gap: 22px;
 }
+
+.db-onboarding {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 24px;
+  padding: 22px 24px;
+  border: 1px solid rgba(165, 180, 252, 0.2);
+  border-radius: 17px;
+  background: linear-gradient(115deg, rgba(113, 102, 233, 0.14), rgba(255, 255, 255, 0.035));
+}
+.db-onboarding h2 { margin: 7px 0 5px; font-size: 19px; }
+.db-onboarding p:not(.db-feature-kicker) { margin: 0; color: #aab3d6; font-size: 13px; }
+.db-onboarding ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.db-onboarding li { min-width: 0; display: flex; align-items: flex-start; gap: 9px; }
+.db-onboarding li > span { flex: 0 0 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: #d7ceff; background: rgba(165, 148, 255, 0.16); font-size: 11px; font-weight: 700; }
+.db-onboarding li a { color: #e9e9ff; text-decoration: none; font-size: 12px; font-weight: 650; line-height: 1.5; }
+.db-onboarding li a:hover { color: #c4b5fd; text-decoration: underline; }
 
 /* Lời chào */
 .db-hero {
@@ -910,6 +954,7 @@ const CSS = `
 /* Responsive */
 @media (max-width: 960px) {
   .db-stats, .db-shortcuts { grid-template-columns: repeat(2, 1fr); }
+  .db-onboarding { grid-template-columns: 1fr; }
   .db-row { grid-template-columns: 1fr; }
   .db-feature-grid { grid-template-columns:1fr; }
   .db-friends-feature { grid-column:auto; }
@@ -920,6 +965,8 @@ const CSS = `
   .db-library-link span { display: none; }
   .db-hero { flex-direction: column; align-items: flex-start; padding: 22px; }
   .db-shortcuts { grid-template-columns: 1fr; }
+  .db-onboarding { padding: 19px; }
+  .db-onboarding ol { grid-template-columns: 1fr; gap: 13px; }
   .db-feature { padding:17px; }
   .db-stats { gap: 12px; }
   .db-stat { padding: 16px; }

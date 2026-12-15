@@ -221,7 +221,7 @@ function makeDashboardData(data) {
         data.dailyGoalMinutes >= 5 &&
         data.dailyGoalMinutes <= 600
           ? data.dailyGoalMinutes
-          : 120,
+          : 15,
     },
     dueFlashcards: dueFlashcards.length,
     nextReviewAt: futureReviewTimes.length ? Math.min(...futureReviewTimes) : null,

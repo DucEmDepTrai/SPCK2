@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="90" y1="40" x2="1080" y2="620" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#171B3B"/>
+      <stop offset="1" stop-color="#0A0D1A"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="198" y1="220" x2="735" y2="445" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A5B4FC"/>
+      <stop offset="1" stop-color="#E9A4E8"/>
+    </linearGradient>
+    <linearGradient id="card" x1="745" y1="155" x2="1095" y2="505" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#202542"/>
+      <stop offset="1" stop-color="#121629"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h1200v630H0z"/>
+  <circle cx="270" cy="70" r="300" fill="#6668E8" fill-opacity=".12"/>
+  <circle cx="1030" cy="570" r="270" fill="#CB62CF" fill-opacity=".12"/>
+  <rect x="76" y="77" width="76" height="76" rx="23" fill="url(#accent)"/>
+  <path d="m114 92 6 19 19 6-19 6-6 19-6-19-19-6 19-6 6-19Z" fill="#fff"/>
+  <text x="174" y="128" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="35" font-weight="700" letter-spacing="-1.8">StudyAI</text>
+  <rect x="78" y="204" width="389" height="42" rx="21" fill="#A5B4FC" fill-opacity=".1" stroke="#A5B4FC" stroke-opacity=".28"/>
+  <text x="102" y="231" fill="#D6D9FF" font-family="Arial,sans-serif" font-size="16" font-weight="600">HỌC CÙNG AI · ÔN TẬP CÓ KẾ HOẠCH</text>
+  <text x="76" y="330" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="62" font-weight="700" letter-spacing="-2.5">Học nhàn hơn,</text>
+  <text x="76" y="404" fill="url(#accent)" font-family="Arial,sans-serif" font-size="62" font-weight="700" letter-spacing="-2.5">nhớ lâu hơn cùng AI</text>
+  <text x="80" y="465" fill="#B0B6CC" font-family="Arial,sans-serif" font-size="23">Tóm tắt tài liệu · Flashcard · Quiz · Study Room</text>
+  <rect x="770" y="164" width="356" height="330" rx="24" fill="url(#card)" stroke="#A5B4FC" stroke-opacity=".23"/>
+  <rect x="796" y="190" width="304" height="49" rx="12" fill="#A5B4FC" fill-opacity=".08"/>
+  <circle cx="820" cy="214" r="10" fill="#A5B4FC"/>
+  <text x="842" y="220" fill="#EDEEFF" font-family="Arial,sans-serif" font-size="17" font-weight="600">Không gian học tập</text>
+  <rect x="796" y="261" width="142" height="90" rx="14" fill="#A5B4FC" fill-opacity=".08" stroke="#A5B4FC" stroke-opacity=".16"/>
+  <text x="813" y="291" fill="#A5B4FC" font-family="Arial,sans-serif" font-size="14">TÓM TẮT</text>
+  <text x="813" y="328" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="22" font-weight="700">Ý chính</text>
+  <rect x="954" y="261" width="146" height="90" rx="14" fill="#E9A4E8" fill-opacity=".07" stroke="#E9A4E8" stroke-opacity=".16"/>
+  <text x="971" y="291" fill="#E9A4E8" font-family="Arial,sans-serif" font-size="14">FLASHCARD</text>
+  <text x="971" y="328" fill="#F7F7FF" font-family="Arial,sans-serif" font-size="22" font-weight="700">Ôn tập</text>
+  <rect x="796" y="372" width="304" height="93" rx="14" fill="#111528" stroke="#fff" stroke-opacity=".08"/>
+  <text x="817" y="405" fill="#DADCF0" font-family="Arial,sans-serif" font-size="17" font-weight="600">Hôm nay, học gì nào?</text>
+  <rect x="817" y="423" width="215" height="8" rx="4" fill="#A5B4FC" fill-opacity=".2"/>
+  <rect x="817" y="423" width="138" height="8" rx="4" fill="url(#accent)"/>
+  <text x="1045" y="433" fill="#AEB5D0" font-family="Arial,sans-serif" font-size="14">64%</text>
+</svg>
