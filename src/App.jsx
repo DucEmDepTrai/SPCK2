@@ -9,6 +9,7 @@ import StudyLibrary from "./components/StudyLibrary";
 import StudyRoom from "./components/StudyRoom";
 import {
   createStudyRoom,
+  recordStudyMinute,
   saveDailyGoal,
   saveExamPlan,
   saveStudyPreferences,
@@ -24,6 +25,8 @@ function AuthenticatedApp({ user, page, setPage }) {
   const [dashboardData, setDashboardData] = useState(null);
   const [dashboardError, setDashboardError] = useState("");
   const [lastReminderKey, setLastReminderKey] = useState("");
+  const studyElapsedMs = useRef(0);
+  const activePageRef = useRef(page);
   const studyPreferences = dashboardData?.preferences;
 
   useEffect(
@@ -38,6 +41,42 @@ function AuthenticatedApp({ user, page, setPage }) {
       ),
     [user.uid],
   );
+
+  useEffect(() => {
+    activePageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
+    let lastTick = Date.now();
+    const resetTick = () => {
+      lastTick = Date.now();
+    };
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const elapsed = Math.min(now - lastTick, 5_000);
+      lastTick = now;
+      if (
+        document.visibilityState !== "visible" ||
+        !["chat", "summary", "flashcards", "quiz", "library"].includes(activePageRef.current)
+      ) {
+        return;
+      }
+
+      const total = studyElapsedMs.current + elapsed;
+      const completedMinutes = Math.floor(total / 60_000);
+      studyElapsedMs.current = total % 60_000;
+      if (completedMinutes > 0) {
+        recordStudyMinute(user.uid, completedMinutes).catch((error) =>
+          setDashboardError(error.message || "Không thể ghi nhận thời gian học."),
+        );
+      }
+    }, 1000);
+    document.addEventListener("visibilitychange", resetTick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resetTick);
+    };
+  }, [user.uid]);
 
   useEffect(() => {
     const preferences = studyPreferences;

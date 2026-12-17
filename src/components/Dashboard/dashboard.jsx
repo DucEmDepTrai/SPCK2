@@ -93,6 +93,43 @@ function formatReviewTime(value) {
   }).format(new Date(value));
 }
 
+function dateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function activityDate(activity) {
+  if (Number.isFinite(activity.createdAt)) return new Date(activity.createdAt);
+  if (activity.createdAt?.toDate) return activity.createdAt.toDate();
+  return null;
+}
+
+function formatActivityDay(date) {
+  if (!date) return "Gần đây";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const activityDay = new Date(date);
+  activityDay.setHours(0, 0, 0, 0);
+  const daysAgo = Math.round((today - activityDay) / 86_400_000);
+  if (daysAgo === 0) return "Hôm nay";
+  if (daysAgo === 1) return "Hôm qua";
+  if (daysAgo > 1 && daysAgo < 7) return `${daysAgo} ngày trước`;
+  return new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short" }).format(date);
+}
+
+function cleanDocumentTitle(value = "") {
+  return value
+    .replace(/\.[a-z0-9]{2,5}$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim() || "tài liệu";
+}
+
+function cleanStepDetail(value = "") {
+  return value
+    .replace(/\[([^\],]+\.(?:pptx?|pdf|docx?|txt)),\s*đoạn\s*(\d+)\]/gi, "Nguồn: đoạn $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function getStudyChallenge() {
   const value = new URLSearchParams(window.location.search).get("studyChallenge");
   if (!value) return null;
@@ -158,9 +195,32 @@ export default function Dashboard({
     activities.length > 0 || stats.some(({ value }) => !["0", "0 phút", "—"].includes(value));
   const isNewLearner = !loading && !unavailable && !hasStartedLearning;
 
-  const max = Math.max(...weekly, 1);
   const todayIdx = weekly.length - 1;
   const pct = goal.target > 0 ? Math.min(100, Math.round((goal.done / goal.target) * 100)) : 0;
+  const chartDates = weekly.map((_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (weekly.length - 1 - index));
+    return date;
+  });
+  const activityByDate = new Map();
+  activities.forEach((activity) => {
+    const date = activityDate(activity);
+    if (!date) return;
+    const key = dateKey(date);
+    activityByDate.set(key, [...(activityByDate.get(key) || []), activity.text]);
+  });
+  const activityGroups = [];
+  activities.forEach((activity, index) => {
+    const date = activityDate(activity);
+    const key = date ? dateKey(date) : "recent";
+    let group = activityGroups.find((item) => item.key === key);
+    if (!group) {
+      group = { key, label: formatActivityDay(date), items: [] };
+      activityGroups.push(group);
+    }
+    group.items.push({ ...activity, key: activity.id || `${key}-${index}`, date });
+  });
   const R = 46;
   const C = 2 * Math.PI * R;
   const [challengeTopic, setChallengeTopic] = useState("");
@@ -168,8 +228,10 @@ export default function Dashboard({
   const [challengeLink, setChallengeLink] = useState("");
   const [incomingChallenge] = useState(getStudyChallenge);
   const [challengeSeconds, setChallengeSeconds] = useState(0);
+  const [chartTooltipIndex, setChartTooltipIndex] = useState(null);
   const [focusMinutes, setFocusMinutes] = useState("25");
   const [breakMinutes, setBreakMinutes] = useState("5");
+  const [durationPreset, setDurationPreset] = useState("25/5");
   const [roomCreating, setRoomCreating] = useState(false);
   const [roomError, setRoomError] = useState("");
   const [createdRoomId, setCreatedRoomId] = useState("");
@@ -213,6 +275,7 @@ export default function Dashboard({
   const challengeRunning = challengeSeconds > 0;
   const sectionSteps = learningPath.filter((step) => step.summaryId);
   const completedSteps = sectionSteps.filter((step) => step.completed).length;
+  const allSectionsComplete = sectionSteps.length > 0 && completedSteps === sectionSteps.length;
   const visibleTodayPlan = todayPlan
     .filter((task) => !dismissedPlanTasks.has(task.id))
     .sort((left, right) => {
@@ -429,14 +492,30 @@ export default function Dashboard({
           <div>
             <p className="db-hello">{greeting()} <DashboardIcon name="sparkle" className="db-hello-icon" /></p>
             <h1>
-              {firstName}, hôm nay <span>học gì</span> nào?
+              Chào {firstName}, hôm nay <span>học gì</span> nào?
             </h1>
-            <p className="db-hero-sub">Duy trì thói quen mỗi ngày một chút, kết quả sẽ đến.</p>
+            <p className="db-hero-sub">
+              {streak > 0
+                ? `Bạn đang có chuỗi ${streak} ngày. Học hôm nay để lên ${streak + 1}.`
+                : "Bắt đầu một buổi học ngắn hôm nay để xây dựng thói quen."}
+            </p>
           </div>
-          <div className="db-streak" title="Số ngày học liên tiếp">
-            <DashboardIcon name="flame" className="db-fire" />
-            <strong>{streak}</strong>
-            <small>ngày liên tiếp</small>
+          <div className="db-hero-actions">
+            <a
+              href={dueFlashcards ? "/library" : "/chat"}
+              className="db-hero-action"
+              onClick={go(dueFlashcards ? "/library" : "/chat")}
+            >
+              {dueFlashcards
+                ? <>Ôn {dueFlashcards} thẻ đến hạn <span>· khoảng {Math.max(1, Math.ceil(dueFlashcards / 2))} phút</span></>
+                : <>Bắt đầu phiên học <span>· khoảng 15 phút</span></>}
+              <span aria-hidden="true">→</span>
+            </a>
+            <div className="db-streak" title="Số ngày học liên tiếp">
+              <DashboardIcon name="flame" className="db-fire" />
+              <strong>{streak}</strong>
+              <small>ngày liên tiếp</small>
+            </div>
           </div>
         </section>
 
@@ -772,20 +851,27 @@ export default function Dashboard({
         ) : (
           <section className="db-stats" aria-label="Thống kê học tập">
             {stats.map((s) => (
-              <div key={s.label} className="db-stat">
+              <a
+                key={s.label}
+                href={{ clock: "/chat", cards: "/flashcards", quiz: "/quiz", document: "/summary" }[s.icon] || "/dashboard"}
+                className="db-stat db-stat-link"
+                onClick={go({ clock: "/chat", cards: "/flashcards", quiz: "/quiz", document: "/summary" }[s.icon] || "/dashboard")}
+              >
                 <span className="db-stat-icon"><DashboardIcon name={s.icon} /></span>
                 <div className="db-stat-value">{loading || unavailable ? "—" : s.value}</div>
                 <div className="db-stat-label">{s.label}</div>
                 <div className="db-stat-note">
                   {loading ? "Đang tải dữ liệu của bạn…" : unavailable ? "Dữ liệu chưa khả dụng." : (
-                    s.icon === "clock" && !goal.done
-                      ? <a href="/chat" onClick={go("/chat")}>Bắt đầu phiên học đầu tiên</a>
-                      : s.icon === "quiz" && s.value === "—"
-                        ? <a href="/quiz" onClick={go("/quiz")}>Làm quiz đầu tiên</a>
-                        : s.note
+                    s.icon === "clock"
+                      ? weekly[todayIdx - 1] > 0
+                        ? `${goal.done - weekly[todayIdx - 1] > 0 ? "+" : ""}${goal.done - weekly[todayIdx - 1]} phút so với hôm qua`
+                        : goal.done > 0
+                          ? "Hôm qua chưa ghi nhận thời gian học"
+                          : s.note
+                      : s.note
                   )}
                 </div>
-              </div>
+              </a>
             ))}
           </section>
         )}
@@ -794,20 +880,46 @@ export default function Dashboard({
         <section className="db-row">
           <div className="db-panel db-chart">
             <h2>Thời gian học 7 ngày qua</h2>
-            <div className="db-bars" role="img" aria-label="Biểu đồ số phút học mỗi ngày trong tuần">
-              {weekly.map((m, i) => (
-                <div key={i} className="db-bar-col">
-                  <span className="db-bar-val">{loading || unavailable ? "—" : `${m}p`}</span>
-                  <div className="db-bar-track">
-                    <div
-                      className={"db-bar" + (i === todayIdx ? " is-today" : "") + (m === 0 ? " is-empty" : "")}
-                      style={{ height: `${m === 0 ? 0 : (m / max) * 100}%` }}
-                    />
+            <div className="db-bars" role="group" aria-label="Biểu đồ số phút học mỗi ngày trong tuần">
+              {weekly.map((m, i) => {
+                const dayName = dayLabels[i] || DAY_LABELS[i];
+                const dateLabel = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short" }).format(chartDates[i]);
+                const studyNotes = activityByDate.get(dateKey(chartDates[i]));
+                const tooltip = `${dayName}, ${dateLabel}: ${m} phút${studyNotes?.length ? ` · ${studyNotes.join(", ")}` : ""}`;
+                return (
+                  <div
+                    key={i}
+                    className={`db-bar-col${chartTooltipIndex === i ? " is-tooltip-open" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    title={tooltip}
+                    aria-label={tooltip}
+                    aria-expanded={chartTooltipIndex === i}
+                    data-tooltip={tooltip}
+                    onClick={() => setChartTooltipIndex((current) => current === i ? null : i)}
+                    onBlur={() => setChartTooltipIndex(null)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setChartTooltipIndex(null);
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setChartTooltipIndex((current) => current === i ? null : i);
+                      }
+                    }}
+                  >
+                    <span className="db-bar-val">{loading || unavailable ? "—" : `${m}p`}</span>
+                    <div className="db-bar-track">
+                      <span className="db-bar-target" aria-hidden="true" />
+                      <div
+                        className={"db-bar" + (i === todayIdx ? " is-today" : "") + (m === 0 ? " is-empty" : "")}
+                        style={{ height: `${m === 0 || !goal.target ? 0 : Math.min(100, (m / (goal.target * 1.25)) * 100)}%` }}
+                      />
+                    </div>
+                    <span className={"db-bar-day" + (i === todayIdx ? " is-today" : "")}>{dayName}</span>
                   </div>
-                  <span className={"db-bar-day" + (i === todayIdx ? " is-today" : "")}>{dayLabels[i] || DAY_LABELS[i]}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
+            <p className="db-chart-note">Cột tỉ lệ với mục tiêu {goal.target} phút · đường ngang là mục tiêu</p>
           </div>
 
           <div className="db-panel db-goal">
@@ -862,8 +974,8 @@ export default function Dashboard({
                 : pct >= 100
                 ? <>Tuyệt vời! Bạn đã hoàn thành mục tiêu <DashboardIcon name="sparkle" className="db-inline-icon" /></>
                 : goal.done === 0
-                  ? "Bắt đầu học để ghi nhận tiến độ hôm nay."
-                  : `Còn ${goal.target - goal.done} phút nữa là đạt mục tiêu.`}
+                    ? `Bắt đầu với ${goal.target} phút học hôm nay nhé.`
+                    : `Đã học ${goal.done} phút. Thêm ${goal.target - goal.done} phút nữa là xong mục tiêu hôm nay.`}
             </p>
             {editingGoal && (
                   <form className="db-goal-form" onSubmit={saveGoal}>
@@ -906,7 +1018,7 @@ export default function Dashboard({
                     ? `Lượt ôn tiếp theo: ${formatReviewTime(nextReviewAt)}.`
                     : "Flashcard mới sẽ được đưa vào lịch ôn ngay sau khi tạo."}
               </p>
-              <a href="/library" onClick={go("/library")}>
+              <a href="/library" className="db-feature-button db-review-action" onClick={go("/library")}>
                 {dueFlashcards ? "Ôn thẻ đến hạn" : "Mở thư viện"} <span aria-hidden="true">→</span>
               </a>
             </div>
@@ -919,47 +1031,61 @@ export default function Dashboard({
               <h2>{sectionSteps.length ? "Ôn tập theo từng phần" : "Gợi ý bước học tiếp theo"}</h2>
               <p className="db-feature-sub">
                 {sectionSteps.length
-                  ? `Từ ghi chú: ${sectionSteps[0].summaryTitle}`
+                  ? `Từ tài liệu: ${cleanDocumentTitle(sectionSteps[0].summaryTitle)}`
                   : "Dựa trên flashcard, quiz và thời gian học của bạn."}
               </p>
               {sectionSteps.length > 0 && (
-                <p className="db-path-progress" role="status">
-                  Đã ôn {completedSteps}/{sectionSteps.length} phần
-                </p>
+                <>
+                  <p className="db-path-progress" role="status">
+                    {completedSteps}/{sectionSteps.length} phần đã đánh dấu là đã ôn
+                  </p>
+                  <progress
+                    className="db-path-progress-bar"
+                    value={completedSteps}
+                    max={sectionSteps.length}
+                    aria-label={`Tiến độ tự đánh dấu: ${completedSteps} trên ${sectionSteps.length} phần`}
+                  />
+                </>
               )}
-              <ol className="db-path-list">
-                {learningPath.map((step, index) => (
-                  <li
-                    key={step.summaryId ? `${step.summaryId}-${step.id}` : `${step.href}-${step.title}`}
-                    className={step.completed ? "db-path-complete" : ""}
-                  >
-                    <span>{step.completed ? "✓" : index + 1}</span>
-                    {step.summaryId ? (
-                      <div className="db-path-step">
-                        <strong>{step.title}</strong>
-                        <small>{step.detail}</small>
-                        <button
-                          type="button"
-                          aria-pressed={Boolean(step.completed)}
-                          disabled={pathSavingId === `${step.summaryId}:${step.id}`}
-                          onClick={() => toggleLearningStep(step)}
-                        >
-                          {pathSavingId === `${step.summaryId}:${step.id}`
-                            ? "Đang lưu…"
-                            : step.completed
-                              ? "Bỏ đánh dấu đã ôn"
-                              : "Đánh dấu đã ôn"}
-                        </button>
-                      </div>
-                    ) : (
-                      <a href={step.href} onClick={go(step.href)}>
-                        <strong>{step.title}</strong>
-                        <small>{step.detail}</small>
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ol>
+              {allSectionsComplete ? (
+                <div className="db-path-next">
+                  <p>Tuyệt vời! Bạn đã hoàn thành lộ trình tự đánh dấu.</p>
+                  <a href="/quiz" onClick={go("/quiz")}>Làm quiz cho tài liệu này <span aria-hidden="true">→</span></a>
+                  <a href="/summary" onClick={go("/summary")}>Tải tài liệu mới <span aria-hidden="true">→</span></a>
+                </div>
+              ) : (
+                <ol className="db-path-list">
+                  {learningPath.map((step, index) => (
+                    <li
+                      key={step.summaryId ? `${step.summaryId}-${step.id}` : `${step.href}-${step.title}`}
+                      className={step.completed ? "db-path-complete" : ""}
+                    >
+                      <span>{step.completed ? "✓" : index + 1}</span>
+                      {step.summaryId ? (
+                        <div className="db-path-step">
+                          <strong>{step.title}</strong>
+                          {!step.completed && <small>{cleanStepDetail(step.detail)}</small>}
+                          <label className="db-path-check">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(step.completed)}
+                              disabled={pathSavingId === `${step.summaryId}:${step.id}`}
+                              onChange={() => toggleLearningStep(step)}
+                              aria-label={`${step.completed ? "Bỏ đánh dấu" : "Đánh dấu"} ${step.title} là đã ôn`}
+                            />
+                            <span>{pathSavingId === `${step.summaryId}:${step.id}` ? "Đang lưu…" : "Đã ôn"}</span>
+                          </label>
+                        </div>
+                      ) : (
+                        <a href={step.href} onClick={go(step.href)}>
+                          <strong>{step.title}</strong>
+                          <small>{cleanStepDetail(step.detail)}</small>
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
               {pathError && <p className="db-path-error" role="alert">{pathError}</p>}
             </div>
           </article>
@@ -994,8 +1120,8 @@ export default function Dashboard({
                 </>
               ) : (
                 <>
-                  <h2>Học trực tiếp cùng bạn bè</h2>
-                  <p>Tạo phòng riêng cho 2 người, bật camera khi sẵn sàng và dùng Pomodoro đồng bộ.</p>
+                  <h2>Học cùng bạn bè · tối đa 2 người</h2>
+                  <p>Tạo phòng riêng, bật camera khi sẵn sàng và dùng Pomodoro đồng bộ. Muốn học nhóm đông hơn? Hãy gửi góp ý cho nhóm phát triển.</p>
                   <label className="db-challenge-label">
                     Chủ đề học
                     <input
@@ -1005,28 +1131,55 @@ export default function Dashboard({
                       placeholder="Ví dụ: Sinh học tế bào"
                     />
                   </label>
-                  <div className="db-room-durations">
-                    <label>
-                      Học (phút)
-                      <input
-                        type="number"
-                        min="5"
-                        max="90"
-                        value={focusMinutes}
-                        onChange={(event) => setFocusMinutes(event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Nghỉ (phút)
-                      <input
-                        type="number"
-                        min="1"
-                        max="30"
-                        value={breakMinutes}
-                        onChange={(event) => setBreakMinutes(event.target.value)}
-                      />
-                    </label>
+                  <div className="db-duration-presets" aria-label="Chọn thời lượng Pomodoro">
+                    {[
+                      ["25/5", "25/5 Pomodoro"],
+                      ["50/10", "50/10"],
+                      ["custom", "Tùy chỉnh"],
+                    ].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={durationPreset === value}
+                        onClick={() => {
+                          setDurationPreset(value);
+                          if (value === "25/5") {
+                            setFocusMinutes("25");
+                            setBreakMinutes("5");
+                          } else if (value === "50/10") {
+                            setFocusMinutes("50");
+                            setBreakMinutes("10");
+                          }
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
+                  {durationPreset === "custom" && (
+                    <div className="db-room-durations">
+                      <label>
+                        Học (phút)
+                        <input
+                          type="number"
+                          min="5"
+                          max="90"
+                          value={focusMinutes}
+                          onChange={(event) => setFocusMinutes(event.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Nghỉ (phút)
+                        <input
+                          type="number"
+                          min="1"
+                          max="30"
+                          value={breakMinutes}
+                          onChange={(event) => setBreakMinutes(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="db-feature-button"
@@ -1066,15 +1219,29 @@ export default function Dashboard({
         <section className="db-panel">
           <h2>Hoạt động gần đây</h2>
           {activities.length ? (
-            <ul className="db-activity">
-              {activities.map((a, i) => (
-                <li key={i}>
-                  <span className="db-act-icon"><DashboardIcon name={a.icon} /></span>
-                  <span className="db-act-text">{a.text}</span>
-                  <span className="db-act-time">{a.time}</span>
-                </li>
-              ))}
-            </ul>
+            activityGroups.map((group) => (
+              <section className="db-activity-group" key={group.key}>
+                <h3>{group.label}</h3>
+                <ul className="db-activity">
+                  {group.items.map((activity) => {
+                    const href = { chat: "/chat", document: "/summary", cards: "/flashcards", quiz: "/quiz" }[activity.icon] || "/dashboard";
+                    return (
+                      <li key={activity.key}>
+                        <a href={href} onClick={go(href)}>
+                          <span className="db-act-icon"><DashboardIcon name={activity.icon} /></span>
+                          <span className="db-act-text">{activity.text}</span>
+                          <span className="db-act-time">
+                            {activity.date
+                              ? new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(activity.date)
+                              : "Vừa xong"}
+                          </span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
           ) : (
             <p className="db-empty">
               {loading ? "Đang tải hoạt động…" : unavailable ? "Không thể tải hoạt động lúc này." : "Chưa có hoạt động. Bắt đầu học để xem tiến độ tại đây."}
@@ -2551,6 +2718,266 @@ const CSS = `
   .db-feature {
     padding: 18px;
     border-radius: 16px;
+  }
+}
+
+.db-hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.db-hero-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 15px;
+  border: 1px solid rgba(198, 185, 255, 0.28);
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(120deg, rgba(100, 104, 243, 0.55), rgba(155, 92, 246, 0.48));
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.db-hero-action span:first-child {
+  color: #ddd6fe;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.db-hero-action > span:last-child {
+  font-size: 18px;
+}
+
+.db-hero-action:hover {
+  filter: brightness(1.13);
+}
+
+.db-stat-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.db-stat-link:hover .db-stat-label {
+  color: #fff;
+}
+
+.db-chart-note {
+  margin: 10px 0 0;
+  color: #939bb5;
+  font-size: 11px;
+}
+
+.db-bar-col {
+  position: relative;
+  cursor: help;
+}
+
+.db-bar-col::after {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(100% - 24px);
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: 240px;
+  padding: 8px 10px;
+  transform: translate(-50%, -4px);
+  border: 1px solid rgba(196, 181, 253, 0.25);
+  border-radius: 8px;
+  color: #f5f3ff;
+  background: #171a31;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  content: attr(data-tooltip);
+  font-size: 10px;
+  line-height: 1.45;
+  pointer-events: none;
+  white-space: normal;
+}
+
+.db-bar-col:hover::after,
+.db-bar-col:focus::after,
+.db-bar-col.is-tooltip-open::after {
+  display: block;
+}
+
+.db-bar-track {
+  position: relative;
+  overflow: visible;
+}
+
+.db-bar-target {
+  position: absolute;
+  z-index: 2;
+  top: 20%;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+
+.db-feature-grid {
+  align-items: start;
+}
+
+.db-review-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  text-decoration: none !important;
+}
+
+.db-path-progress {
+  margin-bottom: 5px !important;
+}
+
+.db-path-progress-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 0 0 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  accent-color: #a78bfa;
+}
+
+.db-path-check {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  margin-top: 2px;
+  color: #b9c0d8;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.db-path-check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #a78bfa;
+}
+
+.db-path-step > small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.db-path-next {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(165, 180, 252, 0.12);
+  border-radius: 11px;
+  background: rgba(8, 12, 30, 0.28);
+}
+
+.db-path-next p {
+  margin: 0 0 2px;
+}
+
+.db-path-next a {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(165, 180, 252, 0.16);
+  border-radius: 9px;
+  background: rgba(129, 140, 248, 0.08);
+}
+
+.db-duration-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 0 12px;
+}
+
+.db-duration-presets button {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 9px;
+  color: #d3d5e8;
+  background: rgba(255, 255, 255, 0.045);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.db-duration-presets button[aria-pressed="true"] {
+  border-color: rgba(196, 181, 253, 0.45);
+  color: #fff;
+  background: rgba(129, 140, 248, 0.23);
+}
+
+.db-challenge-link button {
+  flex: 0 0 auto;
+  min-width: 112px;
+  min-height: 42px;
+  background: linear-gradient(120deg, #635bdb, #8b5cf6);
+  font-size: 12px;
+}
+
+.db-activity-group + .db-activity-group {
+  margin-top: 16px;
+}
+
+.db-activity-group > h3 {
+  margin: 0 0 5px;
+  color: #c4b5fd;
+  font-size: 12px;
+}
+
+.db-activity li {
+  padding: 0;
+}
+
+.db-activity li > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.db-activity li > a:hover .db-act-text {
+  color: #fff;
+}
+
+@media (max-width: 560px) {
+  .db-hero-actions {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .db-hero-action {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .db-bar-col:first-child::after {
+    left: 0;
+    transform: translateY(-4px);
+  }
+
+  .db-bar-col:last-child::after {
+    right: 0;
+    left: auto;
+    transform: translateY(-4px);
   }
 }
 `;

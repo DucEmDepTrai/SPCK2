@@ -7,7 +7,6 @@ import {
 } from "../gemini";
 import {
   loadCloudStudyDraft,
-  recordStudyMinute,
   recordQuizAnswer,
   reviewFlashcard,
   saveChatExchange,
@@ -261,16 +260,6 @@ export default function StudyWorkspace({
   useEffect(() => {
     if (page !== "summary") return undefined;
     return subscribeRecentSummaries(user.uid, setRecentSummaries, (err) => setError(messageOf(err)));
-  }, [page, user.uid]);
-
-  useEffect(() => {
-    // Ghi nhận một phút học định kỳ khi người dùng đang ở một màn hình học.
-    if (!TITLES[page]) return undefined;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      recordStudyMinute(user.uid).catch((err) => setError(messageOf(err)));
-    }, 60_000);
-    return () => window.clearInterval(timer);
   }, [page, user.uid]);
 
   async function addDocuments(event) {

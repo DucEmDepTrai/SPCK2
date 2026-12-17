@@ -267,10 +267,12 @@ function makeDashboardData(data) {
           ? (
               completedQuizzes.reduce((sum, item) => sum + (item.score / item.total) * 10, 0) /
               completedQuizzes.length
-            ).toFixed(1)
+            ).toFixed(1) + "/10"
           : "—",
         note: completedQuizzes.length
-          ? `Dựa trên ${completedQuizzes.length} bài đã hoàn thành gần đây`
+          ? completedQuizzes.length === 1
+            ? "Chưa đủ dữ liệu (1 bài quiz)"
+            : `Dựa trên ${completedQuizzes.length} bài đã hoàn thành gần đây`
           : "Chưa có bài quiz hoàn thành",
       },
       {
@@ -304,11 +306,11 @@ function makeDashboardData(data) {
     preferences: data.preferences || null,
     typicalStudyHour,
     activities: (data.activities || []).map((activity) => ({
+      id: activity.id,
       icon: activity.icon,
       text: activity.text,
-      time: activity.createdAt?.toDate
-        ? activity.createdAt.toDate().toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })
-        : "Vừa xong",
+      createdAt: activity.createdAt?.toMillis?.() ??
+        (activity.createdAt?.toDate ? activity.createdAt.toDate().getTime() : null),
     })),
     streak,
   };
@@ -520,13 +522,16 @@ export function subscribeChatHistory(uid, onData, onError) {
   );
 }
 
-export async function recordStudyMinute(uid) {
+export async function recordStudyMinute(uid, minutes = 1) {
+  if (!Number.isInteger(minutes) || minutes < 1) {
+    throw new Error("Số phút học cần ghi nhận không hợp lệ.");
+  }
   // Tăng bộ đếm phút học của ngày hiện tại, tạo bản ghi nếu chưa có.
   const key = dayKey(new Date());
   const hour = String(new Date().getHours()).padStart(2, "0");
   await setDoc(
     doc(db, "users", uid, "studyDays", key),
-    { minutes: increment(1), [`hourlyMinutes.${hour}`]: increment(1), updatedAt: serverTimestamp() },
+    { minutes: increment(minutes), [`hourlyMinutes.${hour}`]: increment(minutes), updatedAt: serverTimestamp() },
     { merge: true },
   );
 }
