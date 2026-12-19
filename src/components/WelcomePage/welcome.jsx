@@ -29,6 +29,13 @@ const FEATURES = [
     href: "/quiz",
     tone: "amber",
   },
+  {
+    icon: "💬",
+    title: "Diễn đàn học tập",
+    desc: "Đặt câu hỏi, chia sẻ mẹo học và cùng bạn bè tiến bộ.",
+    href: "/forum",
+    tone: "blue",
+  },
 ];
 
 const STEPS = [

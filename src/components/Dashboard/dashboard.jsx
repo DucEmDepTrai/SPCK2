@@ -465,15 +465,26 @@ export default function Dashboard({
           <a href="/" className="db-logo" onClick={go("/dashboard")} aria-label="StudentAI, tổng quan">
             Student<span>AI</span>
           </a>
-          <a
-            href="/library"
-            className="db-library-link"
-            onClick={go("/library")}
-            aria-label="Mở thư viện học tập"
-          >
-            <DashboardIcon name="library" />
-            <span>Thư viện</span>
-          </a>
+          <div className="db-top-links">
+            <a
+              href="/library"
+              className="db-library-link"
+              onClick={go("/library")}
+              aria-label="Mở thư viện học tập"
+            >
+              <DashboardIcon name="library" />
+              <span>Thư viện</span>
+            </a>
+            <a
+              href="/forum"
+              className="db-library-link"
+              onClick={go("/forum")}
+              aria-label="Mở diễn đàn học tập"
+            >
+              <DashboardIcon name="chat" />
+              <span>Diễn đàn</span>
+            </a>
+          </div>
           <div className="db-user">
             <span className="db-avatar">{initials(displayName)}</span>
             <span className="db-user-name">{displayName}</span>
@@ -1652,6 +1663,17 @@ const CSS = `
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
 }
 
+.db-top-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.db-top-links .db-library-link {
+  margin-left: 0;
+}
+
 .db-library-link:hover {
   transform: translateY(-1px);
   border-color: rgba(165, 180, 252, 0.4);
@@ -2580,6 +2602,10 @@ const CSS = `
 
   .db-library-link {
     margin-left: auto;
+  }
+
+  .db-top-links .db-library-link {
+    margin-left: 0;
   }
 
   .db-user {

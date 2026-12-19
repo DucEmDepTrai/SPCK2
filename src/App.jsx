@@ -7,6 +7,7 @@ import Dashboard from "./components/Dashboard/dashboard";
 import StudyWorkspace from "./components/StudyWorkspace";
 import StudyLibrary from "./components/StudyLibrary";
 import StudyRoom from "./components/StudyRoom";
+import ForumPage from "./components/ForumPage";
 import {
   createStudyRoom,
   recordStudyMinute,
@@ -115,7 +116,19 @@ function AuthenticatedApp({ user, page, setPage }) {
 
   const activePage = ["chat", "summary", "flashcards", "quiz", "library", "studyRoom"].includes(page)
     ? page
-    : "dashboard";
+    : page === "forum" ? "forum" : "dashboard";
+  if (activePage === "forum") {
+    return (
+      <ForumPage
+        key={activePage}
+        user={user}
+        onBack={() => {
+          window.history.replaceState({}, "", "/dashboard");
+          setPage("dashboard");
+        }}
+      />
+    );
+  }
   if (activePage === "library") {
     return <StudyLibrary key={activePage} user={user} onBack={() => setPage("dashboard")} />;
   }
@@ -170,7 +183,10 @@ function AuthenticatedApp({ user, page, setPage }) {
       examSchedule={dashboardData?.examSchedule}
       loading={!dashboardData && !dashboardError}
       error={dashboardError}
-      onNavigate={(href) => setPage(href.replace("/", "") || "dashboard")}
+      onNavigate={(href) => {
+        if (href === "/forum") window.history.pushState({}, "", "/forum");
+        setPage(href.replace("/", "") || "dashboard");
+      }}
       onUpdateGoal={(minutes) => saveDailyGoal(user.uid, minutes)}
       onSaveExamPlan={(plan) => saveExamPlan(user.uid, plan)}
       onSavePreferences={(preferences) => saveStudyPreferences(user.uid, preferences)}
@@ -189,11 +205,13 @@ function AuthenticatedApp({ user, page, setPage }) {
 const App = () => {
   // Quản lý trạng thái đăng nhập và trang hiện tại của toàn ứng dụng.
   const hasStudyRoomLink = new URLSearchParams(window.location.search).has("studyRoom");
-  const [page, setPage] = useState(hasStudyRoomLink ? "login" : "welcome");
+  const isForumRoute = window.location.pathname.replace(/\/+$/, "") === "/forum";
+  const initialPage = hasStudyRoomLink ? "login" : isForumRoute ? "forum" : "welcome";
+  const [page, setPage] = useState(initialPage);
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true); // đang kiểm tra đã đăng nhập chưa
   const [authError, setAuthError] = useState("");
-  const nextPage = useRef(hasStudyRoomLink ? "studyRoom" : "dashboard");
+  const nextPage = useRef(hasStudyRoomLink ? "studyRoom" : isForumRoute ? "forum" : "dashboard");
 
   const openLogin = (target = "dashboard") => {
     nextPage.current = target;
@@ -212,6 +230,8 @@ const App = () => {
             ? nextPage.current
             : new URLSearchParams(window.location.search).has("studyRoom")
               ? "login"
+              : isForumRoute
+                ? "forum"
               : "welcome",
         );
         setChecking(false);
@@ -222,7 +242,20 @@ const App = () => {
         setChecking(false);
       },
     );
-  }, []);
+  }, [isForumRoute]);
+
+  useEffect(() => {
+    const syncForumRoute = () => {
+      const forumRoute = window.location.pathname.replace(/\/+$/, "") === "/forum";
+      if (forumRoute) {
+        setPage("forum");
+      } else if (page === "forum") {
+        setPage(user ? "dashboard" : "welcome");
+      }
+    };
+    window.addEventListener("popstate", syncForumRoute);
+    return () => window.removeEventListener("popstate", syncForumRoute);
+  }, [page, user]);
 
   if (checking) {
     return (
@@ -261,10 +294,31 @@ const App = () => {
     );
   }
 
+  if (page === "forum") {
+    return (
+      <ForumPage
+        user={null}
+        onBack={() => {
+          window.history.replaceState({}, "", "/");
+          setPage("welcome");
+        }}
+      />
+    );
+  }
+
+  const openFeature = (target) => {
+    if (target === "forum") {
+      window.history.pushState({}, "", "/forum");
+      setPage("forum");
+      return;
+    }
+    openLogin(target);
+  };
+
   return (
     <div>
       <Header onLogin={() => openLogin()} onStart={() => openLogin()} />
-      <Welcome onStart={() => openLogin()} onFeature={openLogin} />
+      <Welcome onStart={() => openLogin()} onFeature={openFeature} />
     </div>
   );
 };
